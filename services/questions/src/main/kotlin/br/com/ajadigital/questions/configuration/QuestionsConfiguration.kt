@@ -4,6 +4,7 @@ import br.com.ajadigital.questions.catalog.application.ports.out.CoreSessionIntr
 import br.com.ajadigital.questions.catalog.application.ports.out.QuestionCatalog
 import br.com.ajadigital.questions.catalog.application.usecases.GetQuestion
 import br.com.ajadigital.questions.catalog.application.usecases.ListQuestions
+import br.com.ajadigital.questions.catalog.application.usecases.PracticeQuestionUseCase
 import br.com.ajadigital.questions.catalog.application.usecases.ReadQuestionCatalog
 import br.com.ajadigital.questions.catalog.application.usecases.ReadQuestionSnapshots
 import br.com.ajadigital.questions.health.application.ports.out.HealthProbe
@@ -27,4 +28,7 @@ class QuestionsConfiguration {
 
     @Bean
     fun readQuestionSnapshots(catalog: QuestionCatalog) = ReadQuestionSnapshots(catalog)
+
+    @Bean
+    fun practiceQuestion(catalog: QuestionCatalog, sessions: CoreSessionIntrospection) = PracticeQuestionUseCase(catalog, sessions)
 }

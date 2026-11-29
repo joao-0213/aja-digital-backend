@@ -3,11 +3,11 @@ package br.com.ajadigital.questions.catalog.adapters.`in`.controllers.handlers
 import br.com.ajadigital.questions.catalog.adapters.`in`.controllers.InvalidQuestionsServiceCredential
 import br.com.ajadigital.questions.catalog.adapters.out.core.InvalidQuestionSession
 import br.com.ajadigital.questions.catalog.adapters.out.core.QuestionAccessForbidden
-import br.com.ajadigital.questions.catalog.adapters.out.core.QuestionPracticeBlocked
 import br.com.ajadigital.questions.catalog.adapters.out.core.QuestionSessionUnavailable
 import br.com.ajadigital.questions.catalog.application.usecases.InvalidQuestionRequest
 import br.com.ajadigital.questions.catalog.application.usecases.QuestionCatalogChanged
 import br.com.ajadigital.questions.catalog.application.usecases.QuestionNotFound
+import br.com.ajadigital.questions.catalog.application.usecases.QuestionPracticeBlocked
 import org.springframework.dao.DataAccessException
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity

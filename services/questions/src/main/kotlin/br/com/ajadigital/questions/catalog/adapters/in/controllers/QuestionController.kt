@@ -4,14 +4,11 @@ import br.com.ajadigital.questions.catalog.adapters.`in`.controllers.models.resp
 import br.com.ajadigital.questions.catalog.adapters.`in`.controllers.models.responses.QuestionPracticeImage
 import br.com.ajadigital.questions.catalog.adapters.`in`.controllers.models.responses.QuestionPracticePage
 import br.com.ajadigital.questions.catalog.adapters.`in`.controllers.models.responses.QuestionPracticeResult
-import br.com.ajadigital.questions.catalog.adapters.out.core.QuestionPracticeBlocked
+import br.com.ajadigital.questions.catalog.application.models.PracticeQuestionCommand
 import br.com.ajadigital.questions.catalog.application.ports.`in`.GetQuestionInputPort
 import br.com.ajadigital.questions.catalog.application.ports.`in`.ListQuestionsInputPort
 import br.com.ajadigital.questions.catalog.application.ports.`in`.ListQuestionsQuery
-import br.com.ajadigital.questions.catalog.application.ports.out.CoreSessionIntrospection
-import br.com.ajadigital.questions.catalog.application.usecases.InvalidQuestionRequest
-import br.com.ajadigital.questions.catalog.application.usecases.QuestionCatalogChanged
-import br.com.ajadigital.questions.catalog.application.usecases.ReadQuestionCatalog
+import br.com.ajadigital.questions.catalog.application.ports.`in`.PracticeQuestionInputPort
 import br.com.ajadigital.questions.catalog.domain.models.Question
 import jakarta.servlet.http.HttpServletRequest
 import org.springframework.beans.factory.annotation.Value
@@ -28,8 +25,7 @@ import tools.jackson.databind.JsonNode
 class QuestionController(
     private val listQuestions: ListQuestionsInputPort,
     private val getQuestion: GetQuestionInputPort,
-    private val readQuestionCatalog: ReadQuestionCatalog,
-    private val coreSessionIntrospection: CoreSessionIntrospection,
+    private val practiceQuestion: PracticeQuestionInputPort,
     @Value("\${questions.core.public-api-url}") publicCoreApiUrl: String,
 ) {
     private val fileContentBaseUrl = "${publicCoreApiUrl.trimEnd('/')}/files/"
@@ -73,34 +69,18 @@ class QuestionController(
         @RequestBody body: JsonNode,
         request: HttpServletRequest,
     ): QuestionPracticeResult {
-        coreSessionIntrospection.requireActiveSession(cookie)
-        var question = readQuestionCatalog.get(id)
-        if (request.parameterMap.isNotEmpty()) throw InvalidQuestionRequest()
-        val choice = practiceChoice(body, question)
-        repeat(2) {
-            val blocked = coreSessionIntrospection.practiceBlocked(cookie, id)
-            val current = readQuestionCatalog.get(id)
-            if (current.revision == question.revision) {
-                if (blocked) throw QuestionPracticeBlocked()
-                return QuestionPracticeResult(id, choice, current.correctOption, choice == current.correctOption, current.explanation)
-            }
-            question = current
-            practiceChoice(body, current)
-        }
-        throw QuestionCatalogChanged()
+        val result = practiceQuestion.execute(
+            PracticeQuestionCommand(cookie, id, practiceChoice(body), isValidChoiceBody(body), request.parameterMap.isNotEmpty()),
+        )
+        return QuestionPracticeResult(result.questionId, result.choice, result.correct, result.isCorrect, result.explanation)
     }
 
-    private fun practiceChoice(
-        body: JsonNode,
-        question: Question,
-    ): Int {
-        if (!body.isObject || body.properties().map { it.key }.toSet() != setOf("choice")) throw InvalidQuestionRequest()
-        return body
-            .get("choice")
-            ?.takeIf { it.isIntegralNumber && it.canConvertToInt() }
-            ?.intValue()
-            ?.takeIf { it in question.options.indices } ?: throw InvalidQuestionRequest()
-    }
+    private fun practiceChoice(body: JsonNode): Int? = body
+        .get("choice")
+        ?.takeIf { it.isIntegralNumber && it.canConvertToInt() }
+        ?.intValue()
+
+    private fun isValidChoiceBody(body: JsonNode) = body.isObject && body.properties().map { it.key }.toSet() == setOf("choice")
 
     private fun Question.toPractice() = QuestionPractice(
         id,

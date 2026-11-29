@@ -11,6 +11,9 @@ import com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes
 import br.com.ajadigital.questions.architecturefixtures.bad.MisplacedQuestionsController
 import br.com.ajadigital.questions.architecturefixtures.bad.QuestionController as DirectCatalogReaderController
 import br.com.ajadigital.questions.catalog.adapters.`in`.controllers.bad.HealthController as CatalogHealthController
+import br.com.ajadigital.questions.catalog.adapters.`in`.controllers.bad.PracticeBoundaryController
+import br.com.ajadigital.questions.catalog.application.fixtures.ApplicationAdapterDependency
+import br.com.ajadigital.questions.catalog.domain.fixtures.DomainFrameworkDependency
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -65,6 +68,39 @@ class ArchitectureTests {
     }
 
     @Test
+    fun `controllers depend on input ports instead of use cases and output ports`() {
+        val production = ClassFileImporter().withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
+            .importPackages("br.com.ajadigital.questions")
+        controllerDependencyRule().check(production)
+    }
+
+    @Test
+    fun `controller dependency rule rejects practice dependencies`() {
+        val fixture = ClassFileImporter().importClasses(PracticeBoundaryController::class.java)
+        val findings = controllerDependencyRule().evaluate(fixture).failureReport.details.joinToString("\n")
+        assertTrue(findings.contains("CoreSessionIntrospection"), findings)
+        assertTrue(findings.contains("ReadQuestionCatalog"), findings)
+    }
+
+    @Test
+    fun `application and domain exclude frameworks and adapters`() {
+        val production = ClassFileImporter().withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
+            .importPackages("br.com.ajadigital.questions")
+        applicationDomainDependencyRule().check(production)
+    }
+
+    @Test
+    fun `application and domain dependency rule rejects framework and adapter imports`() {
+        val fixtures = ClassFileImporter().importClasses(
+            ApplicationAdapterDependency::class.java,
+            DomainFrameworkDependency::class.java,
+        )
+        val findings = applicationDomainDependencyRule().evaluate(fixtures).failureReport.details.joinToString("\n")
+        assertTrue(findings.contains("adapters"), findings)
+        assertTrue(findings.contains("org.springframework"), findings)
+    }
+
+    @Test
     fun `application and inbound adapters stay behind ports`() {
         val root = Path.of("src/main/kotlin/br/com/ajadigital/questions")
         val application = Files.walk(root).use { files ->
@@ -107,6 +143,34 @@ class ArchitectureTests {
                     if (calls.none { it.target.owner.simpleName == portName }) {
                         events.add(SimpleConditionEvent.violated(item, "${method.fullName} does not call $portName"))
                     }
+                }
+            }
+        })
+
+    private fun controllerDependencyRule() = classes().that().areAnnotatedWith(RestController::class.java)
+        .should(object : ArchCondition<JavaClass>("depend on input ports, not concrete use cases or output ports") {
+            override fun check(item: JavaClass, events: ConditionEvents) {
+                item.directDependenciesFromSelf.filter { dependency ->
+                    dependency.targetClass.packageName.contains(".application.usecases") ||
+                        dependency.targetClass.packageName.contains(".application.ports.out")
+                }.forEach { dependency ->
+                    events.add(SimpleConditionEvent.violated(item, "${item.name} depends on ${dependency.targetClass.name}"))
+                }
+            }
+        })
+
+    private fun applicationDomainDependencyRule() = classes().that()
+        .resideInAnyPackage("..application..", "..domain..")
+        .should(object : ArchCondition<JavaClass>("exclude framework and adapter dependencies") {
+            override fun check(item: JavaClass, events: ConditionEvents) {
+                item.directDependenciesFromSelf.filter { dependency ->
+                    val target = dependency.targetClass.name
+                    target.startsWith("org.springframework.") || target.startsWith("org.springframework") ||
+                        target.startsWith("com.fasterxml.jackson.") || target.startsWith("tools.jackson.") ||
+                        target.startsWith("jakarta.") || target.startsWith("javax.sql.") || target.startsWith("java.sql.") ||
+                        dependency.targetClass.packageName.contains(".adapters.")
+                }.forEach { dependency ->
+                    events.add(SimpleConditionEvent.violated(item, "${item.name} depends on ${dependency.targetClass.name}"))
                 }
             }
         })
