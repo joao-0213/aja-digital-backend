@@ -37,6 +37,7 @@ dependencies {
 	 testImplementation 'org.springframework.boot:spring-boot-testcontainers'
 	testImplementation 'org.testcontainers:testcontainers-postgresql'
 	testImplementation 'org.jetbrains.kotlin:kotlin-test-junit5'
+	testImplementation 'com.tngtech.archunit:archunit:1.5.1'
 	testImplementation 'org.testcontainers:testcontainers-junit-jupiter'
 	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
@@ -60,7 +61,7 @@ tasks.named('test') {
 spotless {
 	kotlin {
 		target 'src/main/kotlin/**/*.kt'
-		ktlint('1.7.1').editorConfigOverride(['ktlint_code_style': 'intellij_idea'])
+		ktlint('1.7.1').editorConfigOverride(['ktlint_code_style': 'intellij_idea', 'ktlint_standard_package-name': 'disabled'])
 	}
 }
 

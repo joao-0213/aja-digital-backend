@@ -21,6 +21,8 @@ Inventory the three public question operations, private snapshot batch, health p
 
 Depends on #1.
 
+Evidence: [issue #2 architecture and characterization evidence](questions-golden-path-issue-2-evidence.md).
+
 Apply the feature-first layout from the Core golden path guide to the catalog and health code. Split co-located controllers, HTTP DTOs, handlers, models and failures into matching Kotlin files. Place ports, adapters and Spring wiring with their owning feature. Keep the application entry point discoverable.
 
 - First add a Questions ArchUnit test using Core’s test setup as the reference. Select the catalog and health controllers by their Spring annotation and require them to reside in their feature’s inbound controller package. Verify that the rule reports the existing root-package controllers before moving them.
