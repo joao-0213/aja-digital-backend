@@ -1,6 +1,7 @@
 package br.com.ajadigital.email.delivery.configuration
 
 import br.com.ajadigital.email.delivery.application.ports.`in`.ProcessEmailInputPort
+import br.com.ajadigital.email.delivery.application.ports.`in`.RedriveEmailInputPort
 import br.com.ajadigital.email.delivery.application.ports.out.EmailDeadLetterQueue
 import br.com.ajadigital.email.delivery.application.ports.out.EmailDeliveryStore
 import br.com.ajadigital.email.delivery.application.ports.out.EmailSender
@@ -25,5 +26,5 @@ class DeliveryConfiguration {
     fun redriveDeadEmail(
         store: EmailDeliveryStore,
         queue: EmailDeadLetterQueue,
-    ) = RedriveDeadEmail(store, queue)
+    ): RedriveEmailInputPort = RedriveDeadEmail(store, queue)
 }

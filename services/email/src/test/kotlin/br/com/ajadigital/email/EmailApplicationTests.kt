@@ -33,6 +33,7 @@ import br.com.ajadigital.email.delivery.application.ports.out.DeliveryFailure
 import br.com.ajadigital.email.delivery.application.ports.out.EmailSender
 import br.com.ajadigital.email.delivery.application.ports.out.EmailDeliveryStore
 import br.com.ajadigital.email.delivery.application.ports.out.DeliveryOutcome
+import br.com.ajadigital.email.delivery.application.ports.out.RedriveClaim
 import br.com.ajadigital.email.delivery.application.ports.`in`.ProcessEmailInputPort
 import br.com.ajadigital.email.delivery.adapters.`in`.workers.IdentityEventConsumer
 import org.springframework.boot.test.context.TestConfiguration
@@ -41,6 +42,9 @@ import java.util.Base64
 import java.security.MessageDigest
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.atomic.AtomicBoolean
@@ -112,6 +116,38 @@ class EmailApplicationTests @Autowired constructor(
     @Test
     fun `PostgreSQL delivery store obeys shared contract`() {
         EmailDeliveryStoreContract.verify(deliveryStore)
+    }
+
+    @Test
+    fun `PostgreSQL redrive claim is exclusive`() {
+        val eventId = java.util.UUID.randomUUID().toString()
+        jdbc.update(
+            "insert into email.delivery_events(event_id,event_type,status,attempt_count) values(?,?,'dead',5)",
+            eventId,
+            "identity.email-confirmation-requested",
+        )
+        val ready = CountDownLatch(2)
+        val start = CountDownLatch(1)
+        val pool = Executors.newFixedThreadPool(2)
+        try {
+            val claims = (1..2).map {
+                pool.submit<RedriveClaim> {
+                    ready.countDown()
+                    check(start.await(5, TimeUnit.SECONDS))
+                    deliveryStore.claimRedrive(eventId)
+                }
+            }
+            assertTrue(ready.await(5, TimeUnit.SECONDS))
+            start.countDown()
+            assertEquals(
+                listOf(RedriveClaim.CLAIMED, RedriveClaim.IN_PROGRESS),
+                claims.map { it.get(10, TimeUnit.SECONDS) }.sortedBy { it.name },
+            )
+        } finally {
+            start.countDown()
+            pool.shutdownNow()
+            deliveryStore.releaseRedrive(eventId)
+        }
     }
 
     @Test

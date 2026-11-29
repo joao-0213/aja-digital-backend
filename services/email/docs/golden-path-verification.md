@@ -84,3 +84,42 @@ No SQL, transaction, or concurrency behavior changed. `begin` still commits its 
 | `bash gradlew check --no-daemon` | Passed: 38 tests, 0 failures, 0 errors, 0 skipped. This includes the full #1 baseline and accumulated architecture rules; PostgreSQL and RabbitMQ Testcontainers tests executed. |
 
 Gradle reports `checkKotlinGradlePluginConfigurationErrors` as `SKIPPED`; no test was skipped. Detekt and Spotless passed. Existing Jackson deprecation warnings remain. No integration behavior was left unverified for this slice.
+
+## Issue #4: redrive and health boundaries
+
+### Boundary rules before implementation
+
+Added ArchUnit rules requiring the redrive and health controllers to depend on input ports, and requiring application/domain classes to stay free of framework and adapter dependencies. The original production classes were checked before changing their constructor boundaries:
+
+| Command | Result |
+| --- | --- |
+| `bash gradlew test --tests br.com.ajadigital.email.ArchitectureTests --no-daemon` | Expected failures identified direct controller dependencies on `RedriveDeadEmail` and `CheckServiceHealth`; the application/domain rule passed against the original classes. |
+
+A fixture with a `JdbcTemplate` dependency demonstrates that the application/domain rule detects a framework dependency. The controllers now use `RedriveEmailInputPort` and `CheckServiceHealthInputPort`; operator authentication order, response statuses, and empty bodies are unchanged.
+
+### Decision ownership and reviewer trace
+
+| Entry point/decision | Owning code | Test evidence |
+| --- | --- | --- |
+| Valid event decoding and dispatch | `IdentityEventConsumer` decodes and validates the envelope, then calls `ProcessEmailInputPort`. | `IdentityEventConsumerTests`; `EmailApplicationTests` for valid event types and encrypted envelopes. |
+| Delivery claim, send, terminal status, and resend/retry decision | `ProcessEmailUseCase` owns the shared workflow and decides whether the result is acknowledge, retry, or dead. `EmailDeliveryStore` and `EmailSender` are output ports. | `ProcessEmailUseCaseTests` checks store claim → provider → status order and success, retryable failure, exhausted retries, ambiguity, and duplicate delivery. `EmailApplicationTests` covers PostgreSQL/RabbitMQ delivery and the attempt limit. |
+| Poison classification, recording, and DLQ rejection | `IdentityEventConsumer` owns decoding, recoverable-ID poison dispatch through `ProcessEmailInputPort`, and broker rejection. `ProcessEmailUseCase` delegates poison persistence through `EmailDeliveryStore`. | `IdentityEventConsumerTests`; `EmailApplicationTests` invalid envelope/key/tag/payload, poison persistence, and malformed duplicate cases. |
+| Retry publication and acknowledgment | Delivery policy decides to retry. `IdentityEventConsumer` owns publishing the original encrypted body to the retry queue, waiting for RabbitMQ confirmation, then acknowledging the original message. | `IdentityEventConsumerTests` checks confirm-before-ack and no ack after failed confirmation. `EmailApplicationTests` verifies real broker retry body identity, confirm-before-ack order, and eventual processing. |
+| Redrive eligibility, claim, finish, and release | `EmailDeliveryOperationsController` authenticates and maps IDs/statuses; `RedriveDeadEmail` owns claim/republish/finish/release decisions through `RedriveEmailInputPort`, `EmailDeliveryStore`, and `EmailDeadLetterQueue`. | `RedriveDeadEmailTests` covers claim before republish, finish on success, release for missing message/exception, and no republish for in-progress/ineligible claims. `EmailApplicationTests` covers operator auth/status mapping and post-redrive delivery. |
+| Redrive publisher confirmation, message properties, and DLQ acknowledgment | `RabbitEmailDeadLetterQueue` scans for the event, preserves the original properties, publishes to the event queue, waits for confirmation, then acknowledges matching DLQ messages; unrelated messages are requeued. | `EmailApplicationTests`: `redelivered dead event returns to dlq and can then be redriven`; `confirmed redrive before ack can be retried without duplicate send`. These cover retained correlation/headers, unrelated poison preservation, and recovery after confirmation but before DLQ acknowledgment. |
+| Health status and dependency reporting | `HealthController` maps `CheckServiceHealthInputPort` output; `CheckServiceHealth` queries the `HealthProbe` output port and returns `ServiceReadiness`. | `HealthControllerTests` covers available/unavailable status, version, and response. |
+
+The independent code reviewer traced valid events, poison, retry, redrive, and health through their entry adapters, use cases, and output ports and approved the diff with no findings. Delivery policy owns resend decisions; RabbitMQ adapters own publisher confirms and acknowledgments.
+
+The database reviewer approved the PostgreSQL claim-exclusivity coverage with no findings. The test synchronizes two `JdbcEmailDeliveryStore.claimRedrive` calls and asserts one `CLAIMED` and one `IN_PROGRESS`. SQL, migrations, and transaction boundaries were unchanged; broker work remains outside database transactions.
+
+### Verification
+
+| Command | Result |
+| --- | --- |
+| `bash gradlew test --tests br.com.ajadigital.email.ArchitectureTests --tests br.com.ajadigital.email.RedriveDeadEmailTests --no-daemon` | Passed: accumulated ArchUnit rules and direct redrive tests; the violating framework fixture was rejected as expected. |
+| `bash gradlew test --no-daemon` | Passed: 47 tests, 0 failures, 0 errors, 0 skipped. PostgreSQL and RabbitMQ Testcontainers tests executed, including concurrent claim exclusivity and redrive recovery. |
+| `bash gradlew check --no-daemon` | Passed: detekt, Spotless, and the test suite; 8 actionable tasks, 3 executed and 5 up-to-date. |
+| `git diff --check` | Passed. |
+
+The first pre-edit rule run had the two expected controller violations; the verification runs after the boundary changes passed. `checkKotlinGradlePluginConfigurationErrors` is Gradle-reported as `SKIPPED`, not a test. No test was skipped. The module's wrapper lacks its executable bit, so commands used `bash gradlew` from `services/email`.

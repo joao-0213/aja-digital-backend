@@ -1,7 +1,7 @@
 package br.com.ajadigital.email.delivery.adapters.`in`.controllers
 
-import br.com.ajadigital.email.delivery.application.usecases.RedriveDeadEmail
-import br.com.ajadigital.email.delivery.application.usecases.RedriveResult
+import br.com.ajadigital.email.delivery.application.models.RedriveResult
+import br.com.ajadigital.email.delivery.application.ports.`in`.RedriveEmailInputPort
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
@@ -16,7 +16,7 @@ import java.util.UUID
 @RestController
 @RequestMapping("/internal/ops/delivery")
 class EmailDeliveryOperationsController(
-    private val redrive: RedriveDeadEmail,
+    private val redrive: RedriveEmailInputPort,
     @Value("\${email.delivery.operator-token}") private val operatorToken: String,
 ) {
     init {

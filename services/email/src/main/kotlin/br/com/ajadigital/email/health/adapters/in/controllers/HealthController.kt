@@ -1,6 +1,6 @@
 package br.com.ajadigital.email.health.adapters.`in`.controllers
 
-import br.com.ajadigital.email.health.application.usecases.CheckServiceHealth
+import br.com.ajadigital.email.health.application.ports.`in`.CheckServiceHealthInputPort
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
@@ -10,7 +10,7 @@ import java.util.UUID
 
 @RestController
 class HealthController(
-    private val checkServiceHealth: CheckServiceHealth,
+    private val checkServiceHealth: CheckServiceHealthInputPort,
     @Value("\${app.version:1}") private val version: String,
 ) {
     @GetMapping("/health")

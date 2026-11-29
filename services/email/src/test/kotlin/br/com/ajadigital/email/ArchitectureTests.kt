@@ -2,6 +2,7 @@ package br.com.ajadigital.email
 
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertAll
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import com.tngtech.archunit.core.importer.ClassFileImporter
@@ -54,6 +55,29 @@ class ArchitectureTests {
     }
 
     @Test
+    fun `redrive controller depends on its input port`() {
+        redriveControllerUsesInputPort().check(production)
+    }
+
+    @Test
+    fun `health controller depends on its input port`() {
+        healthControllerUsesInputPort().check(production)
+    }
+
+    @Test
+    fun `application and domain remain framework and adapter free`() {
+        applicationAndDomainAreFrameworkAndAdapterFree().check(production)
+    }
+
+    @Test
+    fun `framework dependency fixture is rejected`() {
+        val fixture = ClassFileImporter().importPackages("br.com.ajadigital.email.architecturefixtures.application")
+        assertThrows(AssertionError::class.java) {
+            applicationAndDomainAreFrameworkAndAdapterFree().check(fixture)
+        }
+    }
+
+    @Test
     fun `placement rules accept annotated entry point fixtures in target packages`() {
         val fixtures = ClassFileImporter().importPackages("br.com.ajadigital.email.architecturefixtures")
         httpControllerPlacement().check(fixtures)
@@ -75,4 +99,22 @@ class ArchitectureTests {
     private fun rabbitListenerDoesNotUseDeliveryStore(): ArchRule =
         com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses().that().resideInAPackage("..adapters.in.workers..")
             .should().dependOnClassesThat().haveFullyQualifiedName("br.com.ajadigital.email.delivery.application.ports.out.EmailDeliveryStore")
+
+    private fun redriveControllerUsesInputPort(): ArchRule =
+        com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses()
+            .that().resideInAPackage("..delivery.adapters.in.controllers..")
+            .should().dependOnClassesThat().resideInAPackage("..delivery.application.usecases..")
+
+    private fun healthControllerUsesInputPort(): ArchRule =
+        com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses()
+            .that().resideInAPackage("..health.adapters.in.controllers..")
+            .should().dependOnClassesThat().resideInAPackage("..health.application.usecases..")
+
+    private fun applicationAndDomainAreFrameworkAndAdapterFree(): ArchRule =
+        com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses()
+            .that().resideInAnyPackage("..application..", "..domain..")
+            .should().dependOnClassesThat().resideInAnyPackage(
+                "org.springframework..", "com.rabbitmq..", "javax.sql..", "java.sql..",
+                "..adapters..", "..configuration..",
+            )
 }
