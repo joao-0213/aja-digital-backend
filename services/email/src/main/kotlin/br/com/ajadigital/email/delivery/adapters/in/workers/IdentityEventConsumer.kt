@@ -2,9 +2,8 @@ package br.com.ajadigital.email.delivery.adapters.`in`.workers
 
 import br.com.ajadigital.email.delivery.application.models.AnnouncementEmail
 import br.com.ajadigital.email.delivery.application.models.IdentityEmail
+import br.com.ajadigital.email.delivery.application.ports.`in`.ProcessEmailInputPort
 import br.com.ajadigital.email.delivery.application.ports.out.DeliveryOutcome
-import br.com.ajadigital.email.delivery.application.ports.out.EmailDeliveryStore
-import br.com.ajadigital.email.delivery.application.usecases.ProcessIdentityEmail
 import com.rabbitmq.client.AMQP
 import com.rabbitmq.client.Channel
 import org.springframework.amqp.core.Message
@@ -27,8 +26,7 @@ private const val EMAIL_DEAD_LETTER_QUEUE = "email.identity.dlq"
 class IdentityEventConsumer(
     private val rabbit: RabbitTemplate,
     private val mapper: ObjectMapper,
-    private val process: ProcessIdentityEmail,
-    private val deliveryStore: EmailDeliveryStore,
+    private val process: ProcessEmailInputPort,
     @Value("\${email.outbox.encryption-key}") keyBase64: String,
 ) {
     private val key = Base64.getDecoder().decode(keyBase64).also { require(it.size == 32) }
@@ -43,7 +41,7 @@ class IdentityEventConsumer(
             runCatching {
                 val envelope = mapper.readTree(message.body)
                 val id = envelope.path("id").asText().takeIf(String::isNotBlank)
-                if (id != null) deliveryStore.recordPoison(id, envelope.path("eventType").asText("unknown"))
+                if (id != null) process.recordPoison(id, envelope.path("eventType").asText("unknown"))
             }
             channel.basicNack(tag, false, false)
             return

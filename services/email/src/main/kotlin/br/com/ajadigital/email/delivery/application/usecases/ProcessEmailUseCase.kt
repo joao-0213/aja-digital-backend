@@ -2,24 +2,29 @@ package br.com.ajadigital.email.delivery.application.usecases
 
 import br.com.ajadigital.email.delivery.application.models.AnnouncementEmail
 import br.com.ajadigital.email.delivery.application.models.IdentityEmail
+import br.com.ajadigital.email.delivery.application.ports.`in`.ProcessEmailInputPort
 import br.com.ajadigital.email.delivery.application.ports.out.DeliveryAttempt
 import br.com.ajadigital.email.delivery.application.ports.out.DeliveryFailure
 import br.com.ajadigital.email.delivery.application.ports.out.DeliveryOutcome
 import br.com.ajadigital.email.delivery.application.ports.out.EmailDeliveryStore
 import br.com.ajadigital.email.delivery.application.ports.out.EmailSender
 
-class ProcessIdentityEmail(
+class ProcessEmailUseCase(
     private val store: EmailDeliveryStore,
     private val sender: EmailSender,
-) {
-    fun process(email: IdentityEmail): DeliveryOutcome = process(email.eventId, email.eventType) {
+) : ProcessEmailInputPort {
+    override fun process(email: IdentityEmail): DeliveryOutcome = process(email.eventId, email.eventType) {
         sender.send(email.eventId, email.recipient, email.token, email.purpose)
     }
 
-    fun processAnnouncement(email: AnnouncementEmail): DeliveryOutcome = process(email.eventId, email.eventType) {
+    override fun processAnnouncement(email: AnnouncementEmail): DeliveryOutcome = process(email.eventId, email.eventType) {
         sender.sendAnnouncement(email.eventId, email.recipient, email.title, email.body, email.announcementId)
     }
 
+    override fun recordPoison(eventId: String, eventType: String) = store.recordPoison(eventId, eventType)
+
+    // An unclassified provider exception is ambiguous, so record unknown to prevent a resend.
+    @Suppress("TooGenericExceptionCaught")
     private fun process(
         eventId: String,
         eventType: String,

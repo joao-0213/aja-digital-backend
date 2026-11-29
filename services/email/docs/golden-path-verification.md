@@ -55,3 +55,32 @@ Moved delivery and health code to feature-owned `adapters`, `application`, `doma
 | `bash gradlew check` (rerun) | Passed: 29 tests, 0 failures, 0 errors, 0 skipped. Includes 16 `EmailApplicationTests` using the existing PostgreSQL and RabbitMQ Testcontainers paths, 2 listener tests, 6 sender tests, 4 architecture tests, and 1 health test. |
 
 `checkKotlinGradlePluginConfigurationErrors` is reported `SKIPPED` by Gradle; no test was skipped. Existing Jackson deprecation and nullable-result compiler warnings remain. No integration behavior was left unverified for this placement slice.
+
+## Issue #3: delivery input ports and shared workflow
+
+### Boundary rule before implementation
+
+Added ArchUnit rules forbidding worker adapters from depending on the delivery use case implementation or `EmailDeliveryStore`. Before production changes, ran:
+
+| Command | Result |
+| --- | --- |
+| `bash gradlew test --tests br.com.ajadigital.email.ArchitectureTests --no-daemon` | Expected failure: `IdentityEventConsumer` constructor/field and its two workflow calls depended on `ProcessIdentityEmail`; its constructor/field and poison-recording call depended on `EmailDeliveryStore`. The other four architecture tests passed. |
+
+### Boundary and behavior changes
+
+Added `ProcessEmailInputPort` for valid identity/announcement processing and poison recording. `ProcessEmailUseCase` implements the port and keeps both email types on the same delivery workflow. The worker retains envelope decoding, RabbitMQ publishing, confirms, and acknowledgments; it invokes only the input port. Added direct, Spring-free workflow tests for claim/provider/status ordering and success, retry, exhausted, ambiguous, and duplicate outcomes.
+
+Added `EmailDeliveryStoreContract` and ran it against both an in-memory substitute and the PostgreSQL-backed `JdbcEmailDeliveryStore`. The contract covers incremented attempts, sent duplicate suppression, interrupted sends becoming terminal unknown state, poison recording, and preservation of a successful record when poison reuses its ID. A RabbitMQ Testcontainers test manually exercises retry handling and wraps the real publisher channel: it records confirmation only after the delegated `waitForConfirmsOrDie` returns successfully, then asserts that this event precedes original acknowledgment. At the original-ack boundary, it reads the retry with manual acknowledgment, verifies byte-for-byte equality with the original encrypted envelope, and acknowledges the consumed retry. The deterministic channel test separately verifies no original ack on failed confirmation.
+
+No SQL, transaction, or concurrency behavior changed. `begin` still commits its claim before the provider call, and status updates remain separate after the remote call.
+
+### Verification
+
+| Command | Result |
+| --- | --- |
+| `bash gradlew test --tests br.com.ajadigital.email.ArchitectureTests --tests br.com.ajadigital.email.ProcessEmailUseCaseTests --tests br.com.ajadigital.email.InMemoryEmailDeliveryStoreTests --tests br.com.ajadigital.email.IdentityEventConsumerTests --no-daemon` | Passed; accumulated architecture rules, direct workflow cases, substitute store contract, and deterministic broker ordering passed. |
+| `bash gradlew test --tests br.com.ajadigital.email.EmailApplicationTests --no-daemon` | Passed: 18 tests, 0 failures, 0 skipped. PostgreSQL and RabbitMQ Testcontainers paths executed, including the shared store contract and original encrypted retry body check. |
+| `bash gradlew spotlessApply --no-daemon` | Passed; applied import ordering to changed production Kotlin sources. |
+| `bash gradlew check --no-daemon` | Passed: 38 tests, 0 failures, 0 errors, 0 skipped. This includes the full #1 baseline and accumulated architecture rules; PostgreSQL and RabbitMQ Testcontainers tests executed. |
+
+Gradle reports `checkKotlinGradlePluginConfigurationErrors` as `SKIPPED`; no test was skipped. Detekt and Spotless passed. Existing Jackson deprecation warnings remain. No integration behavior was left unverified for this slice.

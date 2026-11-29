@@ -1,7 +1,7 @@
 package br.com.ajadigital.email
 
 import br.com.ajadigital.email.delivery.adapters.`in`.workers.IdentityEventConsumer
-import br.com.ajadigital.email.delivery.application.usecases.ProcessIdentityEmail
+import br.com.ajadigital.email.delivery.application.usecases.ProcessEmailUseCase
 import br.com.ajadigital.email.delivery.application.ports.out.DeliveryAttempt
 import br.com.ajadigital.email.delivery.application.ports.out.DeliveryFailure
 import br.com.ajadigital.email.delivery.application.ports.out.EmailDeliveryStore
@@ -64,7 +64,7 @@ class IdentityEventConsumerTests {
                 throw DeliveryFailure(ambiguous = false)
             }
         }
-        return IdentityEventConsumer(rabbit, ObjectMapper(), ProcessIdentityEmail(store, sender), store, Base64.getEncoder().encodeToString(ByteArray(32) { 7 }))
+        return IdentityEventConsumer(rabbit, ObjectMapper(), ProcessEmailUseCase(store, sender), Base64.getEncoder().encodeToString(ByteArray(32) { 7 }))
     }
 
     private fun channel(events: MutableList<String>, failConfirmation: Boolean = false): Channel = Proxy.newProxyInstance(

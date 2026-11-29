@@ -3,6 +3,7 @@ package br.com.ajadigital.email
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
@@ -19,6 +20,7 @@ import org.testcontainers.junit.jupiter.Testcontainers
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
 import org.springframework.amqp.rabbit.core.RabbitTemplate
+import org.springframework.amqp.rabbit.core.ChannelCallback
 import org.springframework.amqp.rabbit.listener.RabbitListenerEndpointRegistry
 import com.rabbitmq.client.AMQP
 import br.com.ajadigital.email.delivery.adapters.`in`.controllers.EmailDeliveryOperationsController
@@ -29,6 +31,10 @@ import org.springframework.context.annotation.Import
 import org.springframework.test.annotation.DirtiesContext
 import br.com.ajadigital.email.delivery.application.ports.out.DeliveryFailure
 import br.com.ajadigital.email.delivery.application.ports.out.EmailSender
+import br.com.ajadigital.email.delivery.application.ports.out.EmailDeliveryStore
+import br.com.ajadigital.email.delivery.application.ports.out.DeliveryOutcome
+import br.com.ajadigital.email.delivery.application.ports.`in`.ProcessEmailInputPort
+import br.com.ajadigital.email.delivery.adapters.`in`.workers.IdentityEventConsumer
 import org.springframework.boot.test.context.TestConfiguration
 import tools.jackson.databind.ObjectMapper
 import java.util.Base64
@@ -37,6 +43,12 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.atomic.AtomicBoolean
+import java.lang.reflect.InvocationTargetException
+import java.lang.reflect.Proxy
+import com.rabbitmq.client.Channel
+import org.springframework.amqp.core.Message
+import org.springframework.amqp.core.MessageProperties
 import br.com.ajadigital.email.delivery.adapters.out.messaging.RedriveConfirmationHook
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
@@ -48,6 +60,7 @@ import javax.crypto.spec.SecretKeySpec
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class EmailApplicationTests @Autowired constructor(
     private val jdbc: JdbcTemplate,
+    private val deliveryStore: EmailDeliveryStore,
     private val flyway: Flyway,
     private val rabbitTemplate: RabbitTemplate,
     private val sender: CapturingEmailSender,
@@ -97,6 +110,11 @@ class EmailApplicationTests @Autowired constructor(
     }
 
     @Test
+    fun `PostgreSQL delivery store obeys shared contract`() {
+        EmailDeliveryStoreContract.verify(deliveryStore)
+    }
+
+    @Test
     fun `confirmed event is sent once and duplicate is acknowledged`() {
         val eventId = java.util.UUID.randomUUID().toString()
         val event = encryptedEvent(eventId, "identity.email-confirmation-requested", "confirm-token")
@@ -120,6 +138,88 @@ class EmailApplicationTests @Autowired constructor(
         assertEquals(2, jdbc.queryForObject("select attempt_count from email.delivery_events where event_id=?", Int::class.java, eventId))
         assertEquals(2, sender.messages.count { it.eventId == eventId })
     }
+
+    @Test
+    fun `Rabbit retry publishes the original encrypted body before acknowledging`() {
+        listenerRegistry.stop()
+        try {
+            val eventId = java.util.UUID.randomUUID().toString()
+            val originalBody = encryptedEvent(eventId, "identity.email-confirmation-requested", "retry-original")
+            val seenOutcome = AtomicBoolean(false)
+            val brokerEvents = mutableListOf<String>()
+            val process = object : ProcessEmailInputPort {
+                override fun process(email: br.com.ajadigital.email.delivery.application.models.IdentityEmail): DeliveryOutcome {
+                    seenOutcome.set(true)
+                    return DeliveryOutcome.RETRY
+                }
+
+                override fun processAnnouncement(email: br.com.ajadigital.email.delivery.application.models.AnnouncementEmail) = DeliveryOutcome.RETRY
+                override fun recordPoison(eventId: String, eventType: String) = Unit
+            }
+            val confirmingRabbit = object : RabbitTemplate() {
+                override fun <T> execute(action: ChannelCallback<T>): T = rabbitTemplate.execute { publisherChannel ->
+                    action.doInRabbit(recordPublisherChannel(publisherChannel, brokerEvents))
+                }
+            }
+            val consumer = IdentityEventConsumer(
+                confirmingRabbit,
+                ObjectMapper(),
+                process,
+                Base64.getEncoder().encodeToString(ByteArray(32) { 7 }),
+            )
+
+            rabbitTemplate.execute { originalChannel ->
+                val sourceQueue = originalChannel.queueDeclare("", false, true, true, null).queue
+                originalChannel.basicPublish("", sourceQueue, false, AMQP.BasicProperties.Builder().deliveryMode(2).build(), originalBody)
+                val delivery = originalChannel.basicGet(sourceQueue, false) ?: error("Original probe delivery was not available")
+                val ackChannel = Proxy.newProxyInstance(Channel::class.java.classLoader, arrayOf(Channel::class.java)) { _, method, args ->
+                    if (method.name == "basicAck") {
+                        rabbitTemplate.execute { retryChannel ->
+                            val retry = retryChannel.basicGet("email.identity.retry", false)
+                                ?: error("RabbitMQ did not retain the published retry")
+                            assertArrayEquals(originalBody, retry.body)
+                            brokerEvents += "retry-body-verified"
+                            retryChannel.basicAck(retry.envelope.deliveryTag, false)
+                            brokerEvents += "retry-acknowledged"
+                        }
+                        originalChannel.basicAck(args!![0] as Long, args[1] as Boolean)
+                        brokerEvents += "original-acknowledged"
+                        null
+                    } else {
+                        try {
+                            method.invoke(originalChannel, *(args ?: emptyArray()))
+                        } catch (failure: InvocationTargetException) {
+                            throw failure.targetException
+                        }
+                    }
+                } as Channel
+                val properties = MessageProperties().also { it.deliveryTag = delivery.envelope.deliveryTag }
+                consumer.consume(Message(delivery.body, properties), ackChannel)
+                assertTrue(seenOutcome.get())
+                assertEquals(
+                    listOf("confirm-select", "publish", "publisher-confirmed", "retry-body-verified", "retry-acknowledged", "original-acknowledged"),
+                    brokerEvents,
+                )
+            }
+        } finally {
+            listenerRegistry.start()
+        }
+    }
+
+    private fun recordPublisherChannel(channel: Channel, events: MutableList<String>): Channel =
+        Proxy.newProxyInstance(Channel::class.java.classLoader, arrayOf(Channel::class.java)) { _, method, args ->
+            val result = try {
+                method.invoke(channel, *(args ?: emptyArray()))
+            } catch (failure: InvocationTargetException) {
+                throw failure.targetException
+            }
+            when (method.name) {
+                "confirmSelect" -> events += "confirm-select"
+                "basicPublish" -> events += "publish"
+                "waitForConfirmsOrDie" -> events += "publisher-confirmed"
+            }
+            result
+        } as Channel
 
     @Test
     fun `fifth failed provider attempt is terminal`() {

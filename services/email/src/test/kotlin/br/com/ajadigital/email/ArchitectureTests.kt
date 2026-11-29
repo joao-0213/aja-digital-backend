@@ -1,6 +1,7 @@
 package br.com.ajadigital.email
 
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertAll
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import com.tngtech.archunit.core.importer.ClassFileImporter
@@ -45,6 +46,14 @@ class ArchitectureTests {
     }
 
     @Test
+    fun `Rabbit listener delegates through delivery input ports`() {
+        assertAll(
+            { rabbitListenerDoesNotUseConcreteProcessor().check(production) },
+            { rabbitListenerDoesNotUseDeliveryStore().check(production) },
+        )
+    }
+
+    @Test
     fun `placement rules accept annotated entry point fixtures in target packages`() {
         val fixtures = ClassFileImporter().importPackages("br.com.ajadigital.email.architecturefixtures")
         httpControllerPlacement().check(fixtures)
@@ -58,4 +67,12 @@ class ArchitectureTests {
     private fun rabbitListenerPlacement(): ArchRule =
         methods().that().areAnnotatedWith(RabbitListener::class.java)
             .should().beDeclaredInClassesThat().resideInAPackage("..adapters.in.workers..")
+
+    private fun rabbitListenerDoesNotUseConcreteProcessor(): ArchRule =
+        com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses().that().resideInAPackage("..adapters.in.workers..")
+            .should().dependOnClassesThat().haveFullyQualifiedName("br.com.ajadigital.email.delivery.application.usecases.ProcessEmailUseCase")
+
+    private fun rabbitListenerDoesNotUseDeliveryStore(): ArchRule =
+        com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses().that().resideInAPackage("..adapters.in.workers..")
+            .should().dependOnClassesThat().haveFullyQualifiedName("br.com.ajadigital.email.delivery.application.ports.out.EmailDeliveryStore")
 }
