@@ -1,5 +1,7 @@
 package br.com.ajadigital.questions
 
+import br.com.ajadigital.questions.catalog.QuestionCatalogContract
+import br.com.ajadigital.questions.catalog.adapters.out.persistence.JdbcQuestionCatalog
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertThrows
@@ -94,6 +96,7 @@ class QuestionsOpenApiCoverageConfiguration {
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class QuestionsApplicationTests @Autowired constructor(
     private val jdbc: JdbcTemplate,
+    private val questionCatalog: JdbcQuestionCatalog,
     private val flyway: Flyway,
     @LocalServerPort private val port: Int,
     private val openApiCoverage: QuestionsOpenApiCoverageFilter,
@@ -140,6 +143,12 @@ class QuestionsApplicationTests @Autowired constructor(
     fun `question reads reject a Core principal outside the contract roles`() {
         val response = get("/questions", "C".repeat(43))
         assertEquals(403, response.first)
+    }
+
+    @Test
+    @Sql("/question-catalog-v1.sql")
+    fun `catalog output port contract holds for PostgreSQL adapter`() {
+        QuestionCatalogContract.assertPaginationAvailabilityAndOrdering(questionCatalog)
     }
 
     @Test

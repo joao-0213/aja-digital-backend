@@ -2,8 +2,14 @@ package br.com.ajadigital.questions
 
 import com.tngtech.archunit.core.importer.ClassFileImporter
 import com.tngtech.archunit.core.importer.ImportOption
+import com.tngtech.archunit.core.domain.JavaClass
+import com.tngtech.archunit.core.domain.JavaMethod
+import com.tngtech.archunit.lang.ArchCondition
+import com.tngtech.archunit.lang.ConditionEvents
+import com.tngtech.archunit.lang.SimpleConditionEvent
 import com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes
 import br.com.ajadigital.questions.architecturefixtures.bad.MisplacedQuestionsController
+import br.com.ajadigital.questions.architecturefixtures.bad.QuestionController as DirectCatalogReaderController
 import br.com.ajadigital.questions.catalog.adapters.`in`.controllers.bad.HealthController as CatalogHealthController
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -45,6 +51,20 @@ class ArchitectureTests {
     }
 
     @Test
+    fun `catalog read handlers call named input ports`() {
+        val production = ClassFileImporter().withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
+            .importPackages("br.com.ajadigital.questions")
+        catalogReadRule().check(production)
+    }
+
+    @Test
+    fun `catalog read rule rejects direct reader call from list handler`() {
+        val fixture = ClassFileImporter().importClasses(DirectCatalogReaderController::class.java)
+        val findings = catalogReadRule().evaluate(fixture).failureReport.details.joinToString("\n")
+        assertTrue(findings.contains("directly calls br.com.ajadigital.questions.catalog.application.usecases.ReadQuestionCatalog.get"), findings)
+    }
+
+    @Test
     fun `application and inbound adapters stay behind ports`() {
         val root = Path.of("src/main/kotlin/br/com/ajadigital/questions")
         val application = Files.walk(root).use { files ->
@@ -69,4 +89,25 @@ class ArchitectureTests {
         packageName: String,
     ) = classes().that().areAnnotatedWith(RestController::class.java).and().haveSimpleName(name)
         .should().resideInAPackage(packageName)
+
+    private fun catalogReadRule() = classes().that()
+        .haveSimpleName("QuestionController").or().haveSimpleName("InternalQuestionSnapshotController")
+        .should(object : ArchCondition<JavaClass>("route list, get, and snapshots through their catalog input ports") {
+            override fun check(item: JavaClass, events: ConditionEvents) {
+                val handlers = when (item.simpleName) {
+                    "QuestionController" -> mapOf("list" to "ListQuestionsInputPort", "get" to "GetQuestionInputPort")
+                    else -> mapOf("snapshots" to "ReadQuestionSnapshotsInputPort")
+                }
+                item.methods.filter { it.name in handlers.keys }.forEach { method: JavaMethod ->
+                    val calls = method.methodCallsFromSelf
+                    calls.filter { it.target.owner.name.endsWith("ReadQuestionCatalog") }.forEach { call ->
+                        events.add(SimpleConditionEvent.violated(item, "${method.fullName} directly calls ${call.target.fullName}"))
+                    }
+                    val portName = handlers.getValue(method.name)
+                    if (calls.none { it.target.owner.simpleName == portName }) {
+                        events.add(SimpleConditionEvent.violated(item, "${method.fullName} does not call $portName"))
+                    }
+                }
+            }
+        })
 }

@@ -2,7 +2,7 @@ package br.com.ajadigital.questions.catalog.adapters.`in`.controllers
 
 import br.com.ajadigital.questions.catalog.adapters.`in`.controllers.models.requests.QuestionSnapshotsRequest
 import br.com.ajadigital.questions.catalog.adapters.`in`.controllers.models.responses.QuestionSnapshotsResponse
-import br.com.ajadigital.questions.catalog.application.usecases.ReadQuestionCatalog
+import br.com.ajadigital.questions.catalog.application.ports.`in`.ReadQuestionSnapshotsInputPort
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
@@ -12,7 +12,7 @@ import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 @RestController
 class InternalQuestionSnapshotController(
-    private val readQuestionCatalog: ReadQuestionCatalog,
+    private val readQuestionSnapshots: ReadQuestionSnapshotsInputPort,
     @Value("\${questions.core.service-token}") serviceToken: String,
 ) {
     private val expectedToken = serviceToken.toByteArray(StandardCharsets.UTF_8)
@@ -28,7 +28,7 @@ class InternalQuestionSnapshotController(
     ): QuestionSnapshotsResponse {
         val supplied = candidateToken?.toByteArray(StandardCharsets.UTF_8) ?: ByteArray(0)
         if (!MessageDigest.isEqual(expectedToken, supplied)) throw InvalidQuestionsServiceCredential()
-        return QuestionSnapshotsResponse(readQuestionCatalog.snapshots(request.ids))
+        return QuestionSnapshotsResponse(readQuestionSnapshots.execute(request.ids))
     }
 }
 
