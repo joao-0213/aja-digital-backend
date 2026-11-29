@@ -1,6 +1,6 @@
 package br.com.ajadigital.email
 
-import br.com.ajadigital.email.adapter.out.mail.HttpEmailSender
+import br.com.ajadigital.email.delivery.adapters.out.mail.HttpEmailSender
 import com.sun.net.httpserver.HttpServer
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue

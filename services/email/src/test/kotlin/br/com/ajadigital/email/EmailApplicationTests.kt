@@ -21,14 +21,14 @@ import org.springframework.test.context.DynamicPropertySource
 import org.springframework.amqp.rabbit.core.RabbitTemplate
 import org.springframework.amqp.rabbit.listener.RabbitListenerEndpointRegistry
 import com.rabbitmq.client.AMQP
-import br.com.ajadigital.email.adapter.`in`.messaging.EmailDeliveryOperationsController
-import br.com.ajadigital.email.application.delivery.RedriveDeadEmail
+import br.com.ajadigital.email.delivery.adapters.`in`.controllers.EmailDeliveryOperationsController
+import br.com.ajadigital.email.delivery.application.usecases.RedriveDeadEmail
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Primary
 import org.springframework.context.annotation.Import
 import org.springframework.test.annotation.DirtiesContext
-import br.com.ajadigital.email.ports.out.DeliveryFailure
-import br.com.ajadigital.email.ports.out.EmailSender
+import br.com.ajadigital.email.delivery.application.ports.out.DeliveryFailure
+import br.com.ajadigital.email.delivery.application.ports.out.EmailSender
 import org.springframework.boot.test.context.TestConfiguration
 import tools.jackson.databind.ObjectMapper
 import java.util.Base64
@@ -37,7 +37,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
-import br.com.ajadigital.email.adapter.out.messaging.RedriveConfirmationHook
+import br.com.ajadigital.email.delivery.adapters.out.messaging.RedriveConfirmationHook
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec

@@ -1,12 +1,12 @@
 package br.com.ajadigital.email
 
-import br.com.ajadigital.email.adapter.`in`.messaging.IdentityEventConsumer
-import br.com.ajadigital.email.application.delivery.ProcessIdentityEmail
-import br.com.ajadigital.email.ports.out.DeliveryAttempt
-import br.com.ajadigital.email.ports.out.DeliveryFailure
-import br.com.ajadigital.email.ports.out.EmailDeliveryStore
-import br.com.ajadigital.email.ports.out.EmailSender
-import br.com.ajadigital.email.ports.out.RedriveClaim
+import br.com.ajadigital.email.delivery.adapters.`in`.workers.IdentityEventConsumer
+import br.com.ajadigital.email.delivery.application.usecases.ProcessIdentityEmail
+import br.com.ajadigital.email.delivery.application.ports.out.DeliveryAttempt
+import br.com.ajadigital.email.delivery.application.ports.out.DeliveryFailure
+import br.com.ajadigital.email.delivery.application.ports.out.EmailDeliveryStore
+import br.com.ajadigital.email.delivery.application.ports.out.EmailSender
+import br.com.ajadigital.email.delivery.application.ports.out.RedriveClaim
 import com.rabbitmq.client.Channel
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows

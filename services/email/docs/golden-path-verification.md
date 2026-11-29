@@ -32,3 +32,26 @@ Gradle's `checkKotlinGradlePluginConfigurationErrors` task reports `SKIPPED`; th
 ### Verification limit
 
 `IdentityEventConsumerTests` deterministically records that publisher confirmation precedes acknowledgment and that failed confirmation leaves the original delivery unacknowledged. `temporary provider failure retries and then acknowledges` separately exercises the real RabbitMQ retry queue and observes the later successful attempt. Issue #3 still requires broker-specific confirmation and recovery checks against RabbitMQ itself.
+
+## Issue #2: feature-owned placement
+
+### Placement rules before moves
+
+Added ArchUnit rules selecting classes annotated `@RestController` and methods annotated `@RabbitListener`; the rules require feature-owned controller and worker packages. Before changing production packages, ran:
+
+| Command | Result |
+| --- | --- |
+| `bash gradlew test --tests br.com.ajadigital.email.ArchitectureTests` | Expected failure against original production packages: `HealthController` and `EmailDeliveryOperationsController` were outside `..adapters.in.controllers..`; `IdentityEventConsumer.consume` was outside `..adapters.in.workers..`. The compliant controller and worker fixtures passed both rules. |
+
+### Placement changes and verification
+
+Moved delivery and health code to feature-owned `adapters`, `application`, `domain`, and `configuration` packages. Split `IdentityEventTopology` from the worker, moved bean wiring out of `EmailApplication`, and separated the delivery request values and dead-letter output port into their own files. Configuration values, queue/exchange names, bindings, retry TTL, manual acknowledgment, SQL, migrations, HTTP routes, and provider behavior were kept intact.
+
+| Command | Result |
+| --- | --- |
+| `bash gradlew test --tests br.com.ajadigital.email.ArchitectureTests --tests br.com.ajadigital.email.HealthControllerTests --tests br.com.ajadigital.email.IdentityEventConsumerTests` | Passed after moves; placement rules, fixture checks, health behavior, and listener behavior passed. |
+| `bash gradlew spotlessApply` | Passed; applied Kotlin import ordering and whitespace formatting. |
+| `bash gradlew check` | First attempt exposed that the annotated compliant worker fixture was also a Spring component and got registered against a nonexistent queue. Removed the component stereotype; the fixture remains available to ArchUnit without entering application scanning. |
+| `bash gradlew check` (rerun) | Passed: 29 tests, 0 failures, 0 errors, 0 skipped. Includes 16 `EmailApplicationTests` using the existing PostgreSQL and RabbitMQ Testcontainers paths, 2 listener tests, 6 sender tests, 4 architecture tests, and 1 health test. |
+
+`checkKotlinGradlePluginConfigurationErrors` is reported `SKIPPED` by Gradle; no test was skipped. Existing Jackson deprecation and nullable-result compiler warnings remain. No integration behavior was left unverified for this placement slice.
