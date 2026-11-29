@@ -65,6 +65,21 @@ class EmailApplicationTests @Autowired constructor(
     }
 
     @Test
+    fun `operator authenticates before id validation and cannot redrive a sent event`() {
+        assertEquals(401, operations.redrive("not-a-uuid", "wrong").statusCode.value())
+        val invalidId = operations.redrive("not-a-uuid", "b03-operator-test-secret")
+        assertEquals(404, invalidId.statusCode.value())
+        assertEquals(null, invalidId.body)
+
+        val eventId = java.util.UUID.randomUUID().toString()
+        rabbitTemplate.convertAndSend("aja.events", "identity.email-confirmation-requested", encryptedEvent(eventId, "identity.email-confirmation-requested", "terminal-token"))
+        waitForStatus(eventId, "sent")
+        val terminal = operations.redrive(eventId, "b03-operator-test-secret")
+        assertEquals(404, terminal.statusCode.value())
+        assertEquals(null, terminal.body)
+    }
+
+    @Test
     fun serviceUsesOwnedSchemaAndRole() {
         assertEquals("email", jdbc.queryForObject("select current_schema()", String::class.java))
         assertEquals("email", jdbc.queryForObject("select current_user", String::class.java))
@@ -107,6 +122,18 @@ class EmailApplicationTests @Autowired constructor(
     }
 
     @Test
+    fun `fifth failed provider attempt is terminal`() {
+        val eventId = java.util.UUID.randomUUID().toString()
+        sender.failCounts[eventId] = AtomicInteger(5)
+        rabbitTemplate.convertAndSend("aja.events", "identity.email-confirmation-requested", encryptedEvent(eventId, "identity.email-confirmation-requested", "exhausted-token"))
+
+        waitForStatus(eventId, "dead")
+
+        assertEquals(5, jdbc.queryForObject("select attempt_count from email.delivery_events where event_id=?", Int::class.java, eventId))
+        assertEquals(5, sender.messages.count { it.eventId == eventId })
+    }
+
+    @Test
     fun `ambiguous provider outcome is terminal and duplicate does not resend`() {
         val eventId = java.util.UUID.randomUUID().toString()
         sender.failures[eventId] = DeliveryFailure(ambiguous = true)
@@ -144,11 +171,43 @@ class EmailApplicationTests @Autowired constructor(
         rabbitTemplate.convertAndSend("aja.events", "identity.email-confirmation-requested", poison)
 
         waitForStatus(eventId, "dead")
-        for (attempt in 0 until 100) {
-            if ((rabbitTemplate.execute { it.messageCount("email.identity.dlq") } ?: 0) > 0) break
-            Thread.sleep(50)
+        waitForDlqMessage(poison)
+    }
+
+    @Test
+    fun `invalid key id authentication tag and payload are recorded as poison`() {
+        val keyIdEventId = java.util.UUID.randomUUID().toString()
+        val keyIdEvent = encryptedEvent(keyIdEventId, "identity.email-confirmation-requested", "token", keyIdOverride = "wrong-key")
+        rabbitTemplate.convertAndSend("aja.events", "identity.email-confirmation-requested", keyIdEvent)
+        waitForStatus(keyIdEventId, "dead")
+        waitForDlqMessage(keyIdEvent)
+
+        val authenticationEventId = java.util.UUID.randomUUID().toString()
+        val authenticationEvent = encryptedEvent(authenticationEventId, "identity.email-confirmation-requested", "token", corruptCiphertext = true)
+        rabbitTemplate.convertAndSend("aja.events", "identity.email-confirmation-requested", authenticationEvent)
+        waitForStatus(authenticationEventId, "dead")
+        waitForDlqMessage(authenticationEvent)
+
+        val payloadEventId = java.util.UUID.randomUUID().toString()
+        val payloadEvent = encryptedEvent(
+            payloadEventId,
+            "identity.email-confirmation-requested",
+            "token",
+            payload = mapOf("token" to "token", "purpose" to "email_confirmation"),
+        )
+        rabbitTemplate.convertAndSend("aja.events", "identity.email-confirmation-requested", payloadEvent)
+        waitForStatus(payloadEventId, "dead")
+        waitForDlqMessage(payloadEvent)
+
+        val versionEventId = java.util.UUID.randomUUID().toString()
+        val versionEvent = encryptedEvent(versionEventId, "identity.email-confirmation-requested", "token", versionOverride = 2)
+        rabbitTemplate.convertAndSend("aja.events", "identity.email-confirmation-requested", versionEvent)
+        waitForStatus(versionEventId, "dead")
+        waitForDlqMessage(versionEvent)
+
+        listOf(keyIdEventId, authenticationEventId, payloadEventId, versionEventId).forEach { id ->
+            assertEquals("dead", jdbc.queryForObject("select status from email.delivery_events where event_id=?", String::class.java, id))
         }
-        assertTrue((rabbitTemplate.execute { it.messageCount("email.identity.dlq") } ?: 0) > 0)
     }
 
     @Test
@@ -159,10 +218,7 @@ class EmailApplicationTests @Autowired constructor(
         waitForStatus(eventId, "sent")
         val poison = ObjectMapper().writeValueAsBytes(mapOf("id" to eventId, "eventType" to "unknown"))
         rabbitTemplate.convertAndSend("aja.events", "identity.email-confirmation-requested", poison)
-        repeat(100) {
-            if ((rabbitTemplate.execute { it.messageCount("email.identity.dlq") } ?: 0) > 0) return@repeat
-            Thread.sleep(50)
-        }
+        waitForDlqMessage(poison)
 
         assertEquals("sent", jdbc.queryForObject("select status from email.delivery_events where event_id=?", String::class.java, eventId))
         assertEquals(1, sender.messages.count { it.eventId == eventId })
@@ -304,10 +360,19 @@ class EmailApplicationTests @Autowired constructor(
         assertTrue((rabbitTemplate.execute { it.messageCount("email.identity.dlq") } ?: 0) >= expected)
     }
 
+    private fun waitForDlqMessage(body: ByteArray) {
+        repeat(100) {
+            if (readDlqProperties(body) != null) return
+            Thread.sleep(50)
+        }
+        throw AssertionError("Expected message was not moved to email.identity.dlq")
+    }
+
     private fun readDlqProperties(body: ByteArray): AMQP.BasicProperties? = rabbitTemplate.execute { channel ->
         val queue = "email.identity.dlq"
         val count = channel.messageCount(queue).toInt()
         val held = mutableListOf<com.rabbitmq.client.GetResponse>()
+        val toRequeue = mutableListOf<com.rabbitmq.client.GetResponse>()
         repeat(count) { channel.basicGet(queue, false)?.let(held::add) }
         var found: AMQP.BasicProperties? = null
         held.forEach { response ->
@@ -315,9 +380,10 @@ class EmailApplicationTests @Autowired constructor(
                 found = response.props
                 channel.basicAck(response.envelope.deliveryTag, false)
             } else {
-                channel.basicNack(response.envelope.deliveryTag, false, true)
+                toRequeue += response
             }
         }
+        toRequeue.forEach { channel.basicNack(it.envelope.deliveryTag, false, true) }
         found
     }
 
@@ -332,26 +398,32 @@ class EmailApplicationTests @Autowired constructor(
         assertEquals(listOf("identity.email-confirmation-requested"), routingKeys.map { it.toString() })
     }
 
-    private fun encryptedEvent(eventId: String, eventType: String, token: String): ByteArray {
+    private fun encryptedEvent(
+        eventId: String,
+        eventType: String,
+        token: String,
+        keyIdOverride: String? = null,
+        corruptCiphertext: Boolean = false,
+        versionOverride: Int = 1,
+        payload: Map<String, Any?> = mapOf(
+            "recipient" to "worker@example.test", "token" to token, "userId" to "user-1",
+            "purpose" to if (eventType == "identity.email-confirmation-requested") "email_confirmation" else "password_reset",
+        ),
+    ): ByteArray {
         val nonce = ByteArray(12) { 3 }
         val key = ByteArray(32) { 7 }
-        val payload = ObjectMapper().writeValueAsBytes(
-            mapOf(
-                "recipient" to "worker@example.test", "token" to token, "userId" to "user-1",
-                "purpose" to if (eventType == "identity.email-confirmation-requested") "email_confirmation" else "password_reset",
-            ),
-        )
+        val payloadBytes = ObjectMapper().writeValueAsBytes(payload)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce))
-        cipher.updateAAD("$eventId|$eventType|1".toByteArray())
-        val ciphertext = cipher.doFinal(payload)
+        cipher.updateAAD("$eventId|$eventType|$versionOverride".toByteArray())
+        val ciphertext = cipher.doFinal(payloadBytes).also { if (corruptCiphertext) it[0] = (it[0].toInt() xor 1).toByte() }
         val keyId = MessageDigest.getInstance("SHA-256").digest(key).take(8).joinToString("") { "%02x".format(it) }
         return ObjectMapper().writeValueAsBytes(
             mapOf(
                 "id" to eventId,
                 "eventType" to eventType,
-                "version" to 1,
-                "keyId" to keyId,
+                "version" to versionOverride,
+                "keyId" to (keyIdOverride ?: keyId),
                 "nonce" to Base64.getEncoder().encodeToString(nonce),
                 "ciphertext" to Base64.getEncoder().encodeToString(ciphertext),
             ),

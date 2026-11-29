@@ -1,0 +1,34 @@
+# Email golden-path verification
+
+## Issue #1: behavioral baseline
+
+Baseline and post-characterization verification ran from `services/email` on `codex/email-golden-path`.
+
+| Command | Result |
+| --- | --- |
+| `./gradlew check` | Could not start: wrapper is not executable (`Permission denied`, exit 126). |
+| `bash gradlew check` (unchanged production and tests) | Passed. A first overlapping run failed during Gradle result aggregation because concurrent checks shared `build/test-results/test/binary/in-progress-results-generic.bin`; rerun after the other Email checks ended passed. |
+| `bash gradlew test --tests br.com.ajadigital.email.EmailApplicationTests` | Passed after characterization additions. |
+| `bash gradlew test --tests br.com.ajadigital.email.IdentityEventConsumerTests --tests br.com.ajadigital.email.EmailApplicationTests` | Passed after deterministic broker-order and DLQ assertions were added. |
+| `bash gradlew check` (final) | Passed: 26 tests, 0 failures, 0 skipped. PostgreSQL and RabbitMQ Testcontainers tests executed. |
+
+Gradle's `checkKotlinGradlePluginConfigurationErrors` task reports `SKIPPED`; this is not a skipped test. No integration test was skipped. Existing compiler/deprecation warnings remain.
+
+### Contract-to-test map
+
+| Contract | Named test evidence |
+| --- | --- |
+| Confirmation, password-reset and announcement v1 delivery; event-ID deduplication and terminal duplicates | `confirmed event is sent once and duplicate is acknowledged`; `ambiguous provider outcome is terminal and duplicate does not resend`; `announcement email uses its template and records ambiguous provider state` |
+| Envelope/key-ID/version validation, authenticated decryption and required payload; poison recording for recoverable IDs and exact message DLQ rejection | `invalid encrypted event is recorded as poison and moved to dlq`; `invalid key id authentication tag and payload are recorded as poison` |
+| Successful delivery is preserved when a malformed duplicate reuses its ID | `malformed duplicate cannot downgrade sent delivery` |
+| Retry path, publisher confirmation before acknowledgment, and five-attempt limit | `temporary provider failure retries and then acknowledges`; `fifth failed provider attempt is terminal`; `retry is publisher confirmed before the original delivery is acknowledged`; `failed retry confirmation leaves the original delivery unacknowledged` |
+| Ambiguous/interrupted provider outcome becomes unknown and is not resent | `ambiguous provider outcome is terminal and duplicate does not resend`; `consumer restart recovery treats persisted sending state as ambiguous` |
+| Operator authentication precedes ID validation; status/body mapping and eligibility | `email operator rejects blank configured secret`; `operator authenticates before id validation and cannot redrive a sent event`; `operator can redrive a dead encrypted event after provider recovery` |
+| Confirmed redrive recovery, DLQ properties and unrelated-message preservation | `confirmed redrive before ack can be retried without duplicate send`; `redelivered dead event returns to dlq and can then be redriven` |
+| Owned-schema privileges | `serviceUsesOwnedSchemaAndRole`; `migrationsAreRepeatable` |
+| Health status, version and dependency availability | `healthReportsDependencyStateAndVersion` |
+| Provider payloads, stable keys, action links, HTML escaping and announcement content | `resendModeUsesProviderPayloadAndFrontendActionLinks`; `mailpitModeUsesItsSendApiShape`; `announcementTemplateSendsTitleBodyAndStableProviderKey`; `announcementIncludesItsEncodedFrontendFragment`; `announcementHtmlEscapesUserContentAndKeepsPlainTextFallback` |
+
+### Verification limit
+
+`IdentityEventConsumerTests` deterministically records that publisher confirmation precedes acknowledgment and that failed confirmation leaves the original delivery unacknowledged. `temporary provider failure retries and then acknowledges` separately exercises the real RabbitMQ retry queue and observes the later successful attempt. Issue #3 still requires broker-specific confirmation and recovery checks against RabbitMQ itself.
