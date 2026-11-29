@@ -123,3 +123,22 @@ The database reviewer approved the PostgreSQL claim-exclusivity coverage with no
 | `git diff --check` | Passed. |
 
 The first pre-edit rule run had the two expected controller violations; the verification runs after the boundary changes passed. `checkKotlinGradlePluginConfigurationErrors` is Gradle-reported as `SKIPPED`, not a test. No test was skipped. The module's wrapper lacks its executable bit, so commands used `bash gradlew` from `services/email`.
+
+## Issue #5: Email build conventions
+
+Reused Email's existing Spotless ktlint and detekt configuration and retained the ktlint package-name allowance required for the escaped architectural package segment `in`. Added Konsist `0.17.3`, matching Core, and adapted its source conventions for constructor injection, domain dependencies, and controller response types. Each rule has a representative invalid fixture. The redrive controller remains `ResponseEntity<Void>` and builds empty 401/404/202 responses; no HTTP contract changed. Existing ArchUnit tests remain enabled.
+
+### Verification
+
+| Command | Result |
+| --- | --- |
+| `bash gradlew spotlessCheck detekt` | Passed. Spotless ktlint and detekt completed successfully. |
+| `bash gradlew test --tests br.com.ajadigital.email.EmailKonsistTests` | Passed: the production conventions pass and the three violating fixtures are detected. |
+| `bash gradlew check` | Passed in 52s: 50 tests across 9 XML suites, 0 failures, 0 errors, 0 skipped. |
+| `git diff --check` | Passed. |
+
+The normal `check` task graph included `:detekt`, `:spotlessCheck` (including `:spotlessKotlinCheck`), `:test` (including Konsist and ArchUnit), and `:check`. Detekt and Spotless were reported `UP-TO-DATE` in this run; both were also invoked directly by the command above. Gradle reports `checkKotlinGradlePluginConfigurationErrors` as `SKIPPED`; this is not a test. The pre-existing `detektTest` task remains disabled, and Spotless/detekt source sets target production Kotlin, matching the existing Email/Core setup.
+
+`EmailApplicationTests` ran 19 tests with 0 skipped. The suite uses its PostgreSQL and RabbitMQ Testcontainers, so the full check exercised the infrastructure-backed delivery, retry, poison, and redrive paths. No integration test or infrastructure behavior was skipped in this run.
+
+The first full check exposed a fixture placement issue: `ArchitectureTests` imports all `architecturefixtures` and requires each `@RestController` fixture to reside under `..adapters.in.controllers..`. The new invalid-response fixture initially violated that placement rule. It was moved to `architecturefixtures.adapters.in.controllers.konsist`, preserving its deliberately internal return type while satisfying ArchUnit's positive placement rule. The subsequent full check and named Konsist run passed. The module wrapper is not executable, so the recorded commands use `bash gradlew` from `services/email`.
