@@ -38,6 +38,7 @@ dependencies {
 	testImplementation 'org.testcontainers:testcontainers-postgresql'
 	testImplementation 'org.jetbrains.kotlin:kotlin-test-junit5'
 	testImplementation 'com.tngtech.archunit:archunit:1.5.1'
+	testImplementation 'com.lemonappdev:konsist:0.17.3'
 	testImplementation 'org.testcontainers:testcontainers-junit-jupiter'
 	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
@@ -61,6 +62,7 @@ tasks.named('test') {
 spotless {
 	kotlin {
 		target 'src/main/kotlin/**/*.kt'
+		// Kotlin requires backticks around the architectural package segment `in`.
 		ktlint('1.7.1').editorConfigOverride(['ktlint_code_style': 'intellij_idea', 'ktlint_standard_package-name': 'disabled'])
 	}
 }

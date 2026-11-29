@@ -58,6 +58,8 @@ Move the practice workflow from `QuestionController` into a `PracticeQuestionInp
 
 Depends on #4.
 
+Evidence: [issue #5 verification evidence](questions-golden-path-issue-5-evidence.md).
+
 Use the [Core Gradle build](../../services/core/build.gradle) and [Core Konsist tests](../../services/core/src/test/kotlin/br/com/ajadigital/core/CoreKonsistTests.kt) as references for the Questions verification build.
 
 - Reuse the existing Spotless ktlint and detekt configuration in Questions. Check their rules against Core for the migrated layout, including the Kotlin package-name setting for inbound adapters. Resolve findings in Questions and document any necessary rule exception.
