@@ -8,6 +8,8 @@ For issues #2–#4, write the ArchUnit rule for each boundary before editing the
 
 ## #1 · Characterize Questions contracts before refactoring
 
+Evidence: [issue #1 characterization baseline](questions-golden-path-issue-1-evidence.md).
+
 Inventory the three public question operations, private snapshot batch, health probes, origin filter, Core HTTP calls and Questions-owned database access. Map existing tests to those boundaries and add focused characterization cases for uncovered observable behavior.
 
 - Pin cookie and origin handling, error precedence and envelopes, pagination/sort defaults, string IDs, image URLs, and answer visibility.
