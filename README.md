@@ -31,9 +31,14 @@ Todas as contas usam a senha fictícia `AjaDemo-2026!`, exclusiva do ambiente lo
 | Perfil | E-mail | Roteiro sugerido |
 | --- | --- | --- |
 | Administrador | `admin@aja.local.test` | Consulte usuários, turmas e matrículas. |
-| Professora | `professora@aja.local.test` | Abra Matemática e Proporções, publique um quiz com questão do acervo e registre frequência. Confira o histórico em Alunos. |
-| Aluno | `aluno@aja.local.test` | Abra os materiais e as atividades de Matemática e Proporções e envie uma tentativa da atividade recém-publicada. |
+| Professora | `professora@aja.local.test` | Em Matemática, publique um quiz do acervo e confira o PDF e a devolutiva em rascunho do portfólio de Tomás. |
+| Aluno | `aluno@aja.local.test` | Conta principal. Retome o simulado Enem, abra o diagnóstico corrigido, explore os anexos e consulte presenças e faltas na Turma Pinha. |
 | Aluna | `bia@aja.local.test` | Use uma segunda matrícula para conferir a visão de outro aluno da turma. |
+| Aluna | `lia@aja.local.test` | Na Turma Pinhão, retome o simulado de cinemática e entregue a reescrita fora do prazo. |
+| Professor | `rafael@aja.local.test` | Consulte a chamada de Física e a resposta aceita no fórum de Matemática. |
+| Professora | `helena@aja.local.test` | Consulte o plantão de Redação e abra Língua Portuguesa na Turma Sapé para publicar a primeira aula. |
+
+Para acrescentar o currículo a um volume de uma versão anterior, rode `docker compose --env-file env.integrated.example -f compose.integrated.yaml -p aja-integrated run --rm --no-deps demo-seed` com os serviços ativos. As datas dos novos cenários são relativas à primeira aplicação do lote.
 
 Para conferir a entrega de e-mails, publique como professora um aviso de Matemática com a opção de notificação marcada e consulte a caixa do Mailpit.
 

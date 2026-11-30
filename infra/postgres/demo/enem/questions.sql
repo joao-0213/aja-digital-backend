@@ -1,5 +1,6 @@
 BEGIN;
 SELECT pg_advisory_xact_lock(hashtext('aja-enem-2017-2021-questions-v1'));
+CREATE TABLE IF NOT EXISTS questions.demo_seed_state(seed_key text PRIMARY KEY, seeded_at timestamptz NOT NULL DEFAULT now());
 SELECT EXISTS (SELECT FROM questions.demo_seed_state WHERE seed_key = 'enem-2017-2021-v2') AS loaded \gset
 \if :loaded
 \echo 'ENEM: questoes ja carregadas.'
@@ -53,4 +54,8 @@ WHERE institution = 'Inep (Enem)' AND withdrawn_at IS NULL AND id IN (
 );
 INSERT INTO questions.demo_seed_state (seed_key) VALUES ('enem-2017-2021-v2');
 \endif
+-- Retira os três exemplos anteriores ao Enem também nos volumes já atualizados.
+UPDATE questions.question_bank SET withdrawn_at = now()
+WHERE id IN ('demo-question-1','demo-question-2','demo-question-3')
+  AND institution = 'Acervo demonstrativo AJA' AND withdrawn_at IS NULL;
 COMMIT;

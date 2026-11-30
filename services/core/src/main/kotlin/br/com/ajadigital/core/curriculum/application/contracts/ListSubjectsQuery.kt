@@ -9,4 +9,5 @@ data class ListSubjectsQuery(
     val sort: String,
     val classId: String?,
     val query: String?,
+    val recentFirst: Boolean = false,
 )

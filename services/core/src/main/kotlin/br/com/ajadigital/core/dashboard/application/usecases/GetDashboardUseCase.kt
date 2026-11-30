@@ -42,7 +42,7 @@ class GetDashboardUseCase(
 ) : GetDashboardInputPort {
     override fun dashboard(actor: AuthenticatedActor): DashboardRead {
         require(actor.active && actor.role in setOf("student", "teacher", "admin") && (actor.role != "student" || actor.emailConfirmedAt != null)) { throw DashboardForbidden() }
-        val subjectsPage = subjects.subjects(ListSubjectsQuery(actor, 1, LIMIT, "id", null, null))
+        val subjectsPage = subjects.subjects(ListSubjectsQuery(actor, 1, LIMIT, "id", null, null, recentFirst = true))
         val assessmentItems = dashboardAssessments.dashboardAssessments(ListDashboardAssessmentsQuery(actor, LIMIT))
         val announcementItems = dashboardAnnouncements.dashboardAnnouncements(ListDashboardAnnouncementsQuery(actor, 5))
         val today = LocalDate.ofInstant(clock.instant(), BRASILIA)

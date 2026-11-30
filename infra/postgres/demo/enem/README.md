@@ -6,6 +6,8 @@ O seed inclui 120 questões da primeira aplicação regular, nos cadernos azuis 
 
 O Compose integrado chama o seed após as migrações. O Compose de produção usa o mesmo script após preparar sua configuração de demonstração. Ambos leem os CSVs empacotados, inclusive os bytes das imagens. A carga não requer Python nem acesso à internet. O lote tem um marcador próprio em cada serviço. Em volumes que já receberam o lote anterior, a carga reaproveita os itens idênticos e retira do catálogo ativo os 21 itens substituídos, preservando seus registros e os snapshots existentes. A inserção é transacional por serviço. Uma colisão de ID com conteúdo divergente interrompe a transação. Se só a etapa das imagens tiver terminado, a execução seguinte retoma a das questões.
 
+Os três exemplos do acervo demonstrativo anterior ao Enem são retirados do catálogo ativo. A conta `aluno@aja.local.test` tem um simulado em andamento e um diagnóstico corrigido com questões deste lote. As tentativas já registradas conservam seus próprios snapshots.
+
 Para aplicar a um ambiente local já iniciado, na raiz de aja-digital-full:
 
 ```sh

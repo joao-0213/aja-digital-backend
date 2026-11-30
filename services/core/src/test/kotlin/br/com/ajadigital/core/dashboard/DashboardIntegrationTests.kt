@@ -15,12 +15,48 @@ import java.lang.reflect.Proxy
 import javax.sql.DataSource
 import java.util.UUID
 import java.time.Instant
+import java.time.Duration
 import br.com.ajadigital.core.announcements.adapters.out.persistence.JdbcAnnouncementStore
 import br.com.ajadigital.core.academic.adapters.out.persistence.JdbcAcademicStore
 import br.com.ajadigital.core.forum.adapters.out.persistence.JdbcTopicStore
 import br.com.ajadigital.core.outbox.adapters.out.security.AesGcmOutboxPayloadProtector
 
 class DashboardIntegrationTests : CoreIntegrationTestBase() {
+    @Test
+    fun dashboardOrdersVisibleSubjectsByTheActorsLatestVisit() {
+        val (adminCookie, adminId) = adminSession()
+        val (teacherCookie, teacherId) = userSession("teacher")
+        val (studentCookie, studentId) = userSession("student")
+        val classId = createB06Class(adminCookie)
+        createB07Enrollment(classId, studentId, adminId)
+        val subjects = listOf("Biologia", "Física", "História", "Matemática", "Redação").associateWith { name ->
+            val id = createB06Subject(adminCookie, classId, teacherId)
+            jdbc.update("UPDATE core.subjects SET name=? WHERE id=?", name, id)
+            id
+        }
+
+        fun visit(cookie: String, name: String) {
+            mutableClock.advance(Duration.ofSeconds(1))
+            val result = liveHttp("POST", "/subjects/${subjects.getValue(name)}/visits", cookie, """{"publicationIds":[]}""")
+            assertEquals(200, result.statusCode(), result.body())
+        }
+
+        fun firstFour(cookie: String): List<String> {
+            val result = liveHttp("GET", "/me/dashboard", cookie)
+            assertEquals(200, result.statusCode(), result.body())
+            return tools.jackson.databind.json.JsonMapper.builder().build()
+                .readTree(result.body()).get("subjects").take(4).map { it.get("name").asText() }
+        }
+
+        visit(studentCookie, "Matemática")
+        visit(studentCookie, "História")
+        visit(teacherCookie, "Redação")
+        assertEquals(listOf("História", "Matemática", "Biologia", "Física"), firstFour(studentCookie))
+        assertEquals(listOf("Redação", "Biologia", "Física", "História"), firstFour(teacherCookie))
+        visit(studentCookie, "Matemática")
+        assertEquals(listOf("Matemática", "História", "Biologia", "Física"), firstFour(studentCookie))
+    }
+
     @Test
     fun dashboardReturnsAnEmptyRoleProjectionForAnUnassignedAdmin() {
         val (cookie, _) = adminSession()

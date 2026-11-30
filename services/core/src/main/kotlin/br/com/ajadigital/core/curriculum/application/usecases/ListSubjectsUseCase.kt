@@ -28,6 +28,7 @@ class ListSubjectsUseCase(
                 CurriculumPolicy.checkedSort(sort),
                 classId,
                 query?.trim(),
+                request.recentFirst,
             ),
         )
     }

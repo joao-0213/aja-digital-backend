@@ -79,9 +79,14 @@ class JdbcSubjectStore(private val jdbc: JdbcTemplate, private val mapper: Objec
         }
         val where = predicates.joinToString(" AND ")
         val total = jdbc.queryForObject("SELECT count(*) FROM core.subjects s WHERE $where", Int::class.java, *args.toTypedArray()) ?: 0
-        val rows = jdbc.query("SELECT s.* FROM core.subjects s WHERE $where ORDER BY s.id${direction(sort)} LIMIT ? OFFSET ?", { rs, _ ->
+        val joins = if (request.recentFirst) {
+            "JOIN core.classes c ON c.id=s.class_id LEFT JOIN core.subject_visits v ON v.subject_id=s.id AND v.user_id=?"
+        } else ""
+        val order = if (request.recentFirst) "v.seen_at DESC NULLS LAST, c.active DESC, lower(s.name), s.id" else "s.id${direction(sort)}"
+        val queryArgs = if (request.recentFirst) listOf(actorId) + args else args
+        val rows = jdbc.query("SELECT s.* FROM core.subjects s $joins WHERE $where ORDER BY $order LIMIT ? OFFSET ?", { rs, _ ->
             readSubject(rs)
-        }, *(args + listOf(size, (page - 1) * size)).toTypedArray())
+        }, *(queryArgs + listOf(size, (page - 1) * size)).toTypedArray())
         return Page(subjectSummaries(rows, actorId, role), page, size, total)
     }
 
