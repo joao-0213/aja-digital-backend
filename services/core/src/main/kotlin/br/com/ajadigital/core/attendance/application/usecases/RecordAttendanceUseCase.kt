@@ -1,45 +1,45 @@
 package br.com.ajadigital.core.attendance.application.usecases
-import br.com.ajadigital.core.attendance.application.models.*
 
-import br.com.ajadigital.core.attendance.domain.policies.AttendancePolicy
-import br.com.ajadigital.core.shared.domain.models.TransactionRunDto
-
-import br.com.ajadigital.core.shared.domain.models.SaveIdempotencyDto
-import br.com.ajadigital.core.shared.domain.models.FindIdempotencyDto
-import br.com.ajadigital.core.attendance.domain.models.AttendanceDraft
-import br.com.ajadigital.core.attendance.application.models.RecordAttendanceDto
-import br.com.ajadigital.core.attendance.domain.models.AuthorizeAttendanceCreateDto
-import br.com.ajadigital.core.attendance.domain.models.CreateAttendanceRecordDto
+import br.com.ajadigital.core.attendance.application.models.AttendanceCreateAuthorizationCommand
+import br.com.ajadigital.core.attendance.application.models.AttendanceRead
+import br.com.ajadigital.core.attendance.application.models.AttendanceRecordCommand
+import br.com.ajadigital.core.attendance.application.models.RecordAttendanceCommand
 import br.com.ajadigital.core.attendance.application.ports.`in`.RecordAttendanceInputPort
-import br.com.ajadigital.core.attendance.domain.ports.out.AttendanceStoreOutputPort
-import br.com.ajadigital.core.academic.domain.exceptions.AcademicIdempotencyConflict
-import br.com.ajadigital.core.identity.domain.contracts.AuthenticatedActor
+import br.com.ajadigital.core.attendance.application.ports.out.AttendanceReceiptStoreOutputPort
+import br.com.ajadigital.core.attendance.application.ports.out.AttendanceRequestFingerprintOutputPort
+import br.com.ajadigital.core.attendance.application.ports.out.AttendanceStoreOutputPort
+import br.com.ajadigital.core.attendance.domain.exceptions.AttendanceIdempotencyConflict
+import br.com.ajadigital.core.attendance.domain.models.AttendanceReceipt
+import br.com.ajadigital.core.attendance.domain.policies.AttendancePolicy
+import br.com.ajadigital.core.shared.application.ports.out.TransactionRunnerOutputPort
 import br.com.ajadigital.core.shared.domain.exceptions.IdempotencyKeyReuse
-import br.com.ajadigital.core.shared.domain.ports.out.IdempotencyStoreOutputPort
-import br.com.ajadigital.core.shared.domain.ports.out.TransactionRunnerOutputPort
-import br.com.ajadigital.core.shared.domain.ports.out.JsonSerializerOutputPort
-import br.com.ajadigital.core.shared.domain.models.SerializeJsonDto
 
 class RecordAttendanceUseCase(
     private val store: AttendanceStoreOutputPort,
-    private val idempotency: IdempotencyStoreOutputPort,
-    private val mapper: JsonSerializerOutputPort,
+    private val receipts: AttendanceReceiptStoreOutputPort,
+    private val fingerprints: AttendanceRequestFingerprintOutputPort,
     private val transactionRunner: TransactionRunnerOutputPort,
 ) : RecordAttendanceInputPort {
-    override fun create(request: RecordAttendanceDto): Map<String, Any?> = transactionRunner.run(TransactionRunDto {
-        val (actor, draft, key) = request
-                AttendancePolicy.writable(actor)
-        require(key.length in 8..128 && AttendancePolicy.validId(draft.subjectId) && draft.time.second == 0 && draft.time.nano == 0)
+    override fun create(command: RecordAttendanceCommand): AttendanceRead = transactionRunner.run {
+        AttendancePolicy.writable(command.actor.role, command.actor.active, command.actor.emailConfirmedAt != null)
+        val draft = command.draft
+        require(command.key.length in MIN_IDEMPOTENCY_KEY_LENGTH..MAX_IDEMPOTENCY_KEY_LENGTH && AttendancePolicy.validId(draft.subjectId) && draft.time.second == 0 && draft.time.nano == 0)
         require(draft.records.keys.all(AttendancePolicy::validId))
-        val hash = AttendancePolicy.sha256(mapper.serialize(SerializeJsonDto(draft.copy(records = draft.records.toSortedMap()))))
-        store.authorizeCreate(AuthorizeAttendanceCreateDto(actor.id, actor.role, actor.sessionValidationReference, draft.subjectId))
-        try {
-            idempotency.find(FindIdempotencyDto(actor.id, "createAttendance", "/attendance", key, hash))?.let { return@TransactionRunDto it }
+        val hash = fingerprints.create(draft)
+        store.authorizeCreate(AttendanceCreateAuthorizationCommand(command.actor.id, command.actor.role, command.actor.sessionValidationReference, draft.subjectId))
+        val replay = try {
+            receipts.find(command.actor.id, command.key, hash)
         } catch (_: IdempotencyKeyReuse) {
-            throw AcademicIdempotencyConflict()
+            throw AttendanceIdempotencyConflict()
         }
-        store.create(CreateAttendanceRecordDto(actor.id, actor.role, actor.sessionValidationReference, draft)).also {
-            idempotency.save(SaveIdempotencyDto(actor.id, "createAttendance", "/attendance", key, hash, it))
-        }
-    })
+        if (replay != null) return@run replay.toStaffView()
+        val record = store.create(AttendanceRecordCommand(command.actor.id, command.actor.role, command.actor.sessionValidationReference, draft))
+        val response = record.toAttendanceRead() as? br.com.ajadigital.core.attendance.application.models.AttendanceStaff
+            ?: error("Attendance create must return the staff projection")
+        receipts.save(command.actor.id, command.key, hash, AttendanceReceipt(response.id, response.revision, response.createdAt, response.updatedAt, response.updatedBy, response.subjectId, response.date, response.time, response.records))
+        response
+    }
 }
+
+private const val MIN_IDEMPOTENCY_KEY_LENGTH = 8
+private const val MAX_IDEMPOTENCY_KEY_LENGTH = 128

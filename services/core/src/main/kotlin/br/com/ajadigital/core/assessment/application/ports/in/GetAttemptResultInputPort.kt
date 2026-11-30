@@ -1,10 +1,9 @@
 package br.com.ajadigital.core.assessment.application.ports.`in`
-import br.com.ajadigital.core.assessment.application.models.*
 
-import br.com.ajadigital.core.assessment.application.models.GetAttemptResultDto
-
-import br.com.ajadigital.core.identity.domain.contracts.AuthenticatedActor
+import br.com.ajadigital.core.assessment.application.models.GetAttemptResultQuery
+import br.com.ajadigital.core.assessment.domain.models.AttemptResult
+import br.com.ajadigital.core.identity.application.contracts.AuthenticatedActor
 
 interface GetAttemptResultInputPort {
-    fun result(request: GetAttemptResultDto): Map<String, Any?>
+    fun result(request: GetAttemptResultQuery): AttemptResult
 }

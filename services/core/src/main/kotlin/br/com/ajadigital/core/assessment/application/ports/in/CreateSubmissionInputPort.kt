@@ -1,10 +1,9 @@
 package br.com.ajadigital.core.assessment.application.ports.`in`
-import br.com.ajadigital.core.assessment.application.models.*
 
-import br.com.ajadigital.core.assessment.application.models.CreateSubmissionDto
-
-import br.com.ajadigital.core.identity.domain.contracts.AuthenticatedActor
+import br.com.ajadigital.core.assessment.application.models.CreateSubmissionCommand
+import br.com.ajadigital.core.assessment.domain.models.SubmissionView
+import br.com.ajadigital.core.identity.application.contracts.AuthenticatedActor
 
 interface CreateSubmissionInputPort {
-    fun create(request: CreateSubmissionDto): Map<String, Any?>
+    fun create(request: CreateSubmissionCommand): SubmissionView
 }

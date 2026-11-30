@@ -1,25 +1,31 @@
 package br.com.ajadigital.core.attendance.application.usecases
-import br.com.ajadigital.core.attendance.application.models.*
 
-import br.com.ajadigital.core.attendance.domain.policies.AttendancePolicy
-import br.com.ajadigital.core.shared.domain.models.TransactionRunDto
-
+import br.com.ajadigital.core.attendance.application.models.AttendanceRead
+import br.com.ajadigital.core.attendance.application.models.UpdateAttendanceCommand
+import br.com.ajadigital.core.attendance.application.models.UpdateAttendanceRecordCommand
 import br.com.ajadigital.core.attendance.application.ports.`in`.UpdateAttendanceInputPort
-import br.com.ajadigital.core.attendance.domain.ports.out.AttendanceStoreOutputPort
-import br.com.ajadigital.core.attendance.application.models.UpdateAttendanceDto
-import br.com.ajadigital.core.attendance.domain.models.UpdateAttendanceRecordDto
-import br.com.ajadigital.core.academic.domain.exceptions.AcademicNotFound
-import br.com.ajadigital.core.identity.domain.contracts.AuthenticatedActor
-import br.com.ajadigital.core.shared.domain.ports.out.TransactionRunnerOutputPort
+import br.com.ajadigital.core.attendance.application.ports.out.AttendanceStoreOutputPort
+import br.com.ajadigital.core.attendance.domain.exceptions.AttendanceNotFound
+import br.com.ajadigital.core.attendance.domain.policies.AttendancePolicy
+import br.com.ajadigital.core.shared.application.ports.out.TransactionRunnerOutputPort
 
 class UpdateAttendanceUseCase(
     private val store: AttendanceStoreOutputPort,
     private val transactionRunner: TransactionRunnerOutputPort,
 ) : UpdateAttendanceInputPort {
-    override fun update(request: UpdateAttendanceDto): Map<String, Any?> = transactionRunner.run(TransactionRunDto {
-        val (actor, id, revision, records) = request
-                AttendancePolicy.writable(actor)
-        require(revision > 0 && records.keys.all(AttendancePolicy::validId))
-        store.update(UpdateAttendanceRecordDto(actor.id, actor.role, actor.sessionValidationReference, AttendancePolicy.checkedId(id), revision, records)) ?: throw AcademicNotFound()
-    })
+    override fun update(command: UpdateAttendanceCommand): AttendanceRead = transactionRunner.run {
+        AttendancePolicy.writable(command.actor.role, command.actor.active, command.actor.emailConfirmedAt != null)
+        require(command.revision > 0 && command.records.keys.all(AttendancePolicy::validId))
+        store
+            .update(
+                UpdateAttendanceRecordCommand(
+                    command.actor.id,
+                    command.actor.role,
+                    command.actor.sessionValidationReference,
+                    AttendancePolicy.checkedId(command.id),
+                    command.revision,
+                    command.records,
+                ),
+            )?.toAttendanceRead() ?: throw AttendanceNotFound()
+    }
 }

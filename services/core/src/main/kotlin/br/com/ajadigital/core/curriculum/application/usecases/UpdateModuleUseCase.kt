@@ -8,14 +8,18 @@ import br.com.ajadigital.core.curriculum.application.ports.`in`.UpdateModuleInpu
 import br.com.ajadigital.core.curriculum.application.ports.out.SubjectStoreOutputPort
 import br.com.ajadigital.core.curriculum.domain.policies.CurriculumPolicy
 import br.com.ajadigital.core.shared.application.contracts.valueOrNull
-import br.com.ajadigital.core.shared.domain.ports.out.TransactionRunnerOutputPort
+import br.com.ajadigital.core.shared.application.ports.out.TransactionRunnerOutputPort
 
 class UpdateModuleUseCase(
     private val store: SubjectStoreOutputPort,
     private val transactionRunner: TransactionRunnerOutputPort,
 ) : UpdateModuleInputPort {
     override fun updateModule(request: UpdateModuleCommand): Module = transactionRunner.run {
-        val (actor, id, revision, titleChange, descriptionChange) = request
+        val actor = request.actor
+        val id = request.id
+        val revision = request.revision
+        val titleChange = request.title
+        val descriptionChange = request.description
         CurriculumPolicy.requireWriterRole(actor.active, actor.role)
         require(revision > 0)
         val title = titleChange.valueOrNull()

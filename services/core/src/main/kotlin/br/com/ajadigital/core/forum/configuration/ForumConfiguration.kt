@@ -1,6 +1,5 @@
 package br.com.ajadigital.core.forum.configuration
 
-import br.com.ajadigital.core.assessment.domain.ports.out.QuestionSnapshotProviderOutputPort
 import br.com.ajadigital.core.forum.application.ports.`in`.CreateTopicInputPort
 import br.com.ajadigital.core.forum.application.ports.`in`.GetTopicInputPort
 import br.com.ajadigital.core.forum.application.ports.`in`.ListDashboardTopicsInputPort
@@ -9,9 +8,11 @@ import br.com.ajadigital.core.forum.application.ports.`in`.MarkTopicReadInputPor
 import br.com.ajadigital.core.forum.application.ports.`in`.MarkTopicSolutionInputPort
 import br.com.ajadigital.core.forum.application.ports.`in`.ReplyToTopicInputPort
 import br.com.ajadigital.core.forum.application.ports.`in`.VoteTopicReplyInputPort
-import br.com.ajadigital.core.forum.application.ports.`in`.WithdrawTopicReplyInputPort
 import br.com.ajadigital.core.forum.application.ports.`in`.WithdrawTopicInputPort
-import br.com.ajadigital.core.forum.domain.ports.out.TopicStoreOutputPort
+import br.com.ajadigital.core.forum.application.ports.`in`.WithdrawTopicReplyInputPort
+import br.com.ajadigital.core.forum.application.ports.out.ForumQuestionSnapshotProviderOutputPort
+import br.com.ajadigital.core.forum.application.ports.out.ForumRequestFingerprintOutputPort
+import br.com.ajadigital.core.forum.application.ports.out.TopicStoreOutputPort
 import br.com.ajadigital.core.forum.application.usecases.CreateTopicUseCase
 import br.com.ajadigital.core.forum.application.usecases.GetTopicUseCase
 import br.com.ajadigital.core.forum.application.usecases.ListDashboardTopicsUseCase
@@ -20,22 +21,20 @@ import br.com.ajadigital.core.forum.application.usecases.MarkTopicReadUseCase
 import br.com.ajadigital.core.forum.application.usecases.MarkTopicSolutionUseCase
 import br.com.ajadigital.core.forum.application.usecases.ReplyToTopicUseCase
 import br.com.ajadigital.core.forum.application.usecases.VoteTopicReplyUseCase
-import br.com.ajadigital.core.forum.application.usecases.WithdrawTopicUseCase
 import br.com.ajadigital.core.forum.application.usecases.WithdrawTopicReplyUseCase
-import br.com.ajadigital.core.shared.domain.ports.out.IdempotencyStoreOutputPort
-import br.com.ajadigital.core.shared.domain.ports.out.TransactionRunnerOutputPort
+import br.com.ajadigital.core.forum.application.usecases.WithdrawTopicUseCase
+import br.com.ajadigital.core.shared.application.ports.out.TransactionRunnerOutputPort
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
-import br.com.ajadigital.core.shared.domain.ports.out.JsonSerializerOutputPort
 
 @Configuration
 class ForumConfiguration {
     @Bean
     fun createTopic(
         store: TopicStoreOutputPort,
-        questions: QuestionSnapshotProviderOutputPort,
-        mapper: JsonSerializerOutputPort,
-    ): CreateTopicInputPort = CreateTopicUseCase(store, questions, mapper)
+        questions: ForumQuestionSnapshotProviderOutputPort,
+        fingerprints: ForumRequestFingerprintOutputPort,
+    ): CreateTopicInputPort = CreateTopicUseCase(store, questions, fingerprints)
 
     @Bean
     fun listTopics(store: TopicStoreOutputPort): ListTopicsInputPort = ListTopicsUseCase(store)
@@ -49,10 +48,9 @@ class ForumConfiguration {
     @Bean
     fun replyToTopic(
         store: TopicStoreOutputPort,
-        idempotency: IdempotencyStoreOutputPort,
-        mapper: JsonSerializerOutputPort,
+        fingerprints: ForumRequestFingerprintOutputPort,
         transactionRunner: TransactionRunnerOutputPort,
-    ): ReplyToTopicInputPort = ReplyToTopicUseCase(store, idempotency, mapper, transactionRunner)
+    ): ReplyToTopicInputPort = ReplyToTopicUseCase(store, fingerprints, transactionRunner)
 
     @Bean
     fun markTopicRead(

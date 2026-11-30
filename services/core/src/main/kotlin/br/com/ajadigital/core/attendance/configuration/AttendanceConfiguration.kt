@@ -5,39 +5,36 @@ import br.com.ajadigital.core.attendance.application.ports.`in`.ListAttendanceSe
 import br.com.ajadigital.core.attendance.application.ports.`in`.ListEligibleAttendanceStudentsInputPort
 import br.com.ajadigital.core.attendance.application.ports.`in`.RecordAttendanceInputPort
 import br.com.ajadigital.core.attendance.application.ports.`in`.UpdateAttendanceInputPort
-import br.com.ajadigital.core.attendance.domain.ports.out.AttendanceStoreOutputPort
+import br.com.ajadigital.core.attendance.application.ports.out.AttendanceReceiptStoreOutputPort
+import br.com.ajadigital.core.attendance.application.ports.out.AttendanceRequestFingerprintOutputPort
+import br.com.ajadigital.core.attendance.application.ports.out.AttendanceStoreOutputPort
 import br.com.ajadigital.core.attendance.application.usecases.GetAttendanceSessionUseCase
 import br.com.ajadigital.core.attendance.application.usecases.ListAttendanceSessionsUseCase
 import br.com.ajadigital.core.attendance.application.usecases.ListEligibleAttendanceStudentsUseCase
 import br.com.ajadigital.core.attendance.application.usecases.RecordAttendanceUseCase
 import br.com.ajadigital.core.attendance.application.usecases.UpdateAttendanceUseCase
-import br.com.ajadigital.core.shared.domain.ports.out.IdempotencyStoreOutputPort
-import br.com.ajadigital.core.shared.domain.ports.out.TransactionRunnerOutputPort
+import br.com.ajadigital.core.shared.application.ports.out.TransactionRunnerOutputPort
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
-import br.com.ajadigital.core.shared.domain.ports.out.JsonSerializerOutputPort
 
 @Configuration
 class AttendanceConfiguration {
     @Bean
-    fun listAttendanceSessions(store: AttendanceStoreOutputPort): ListAttendanceSessionsInputPort =
-        ListAttendanceSessionsUseCase(store)
+    fun listAttendanceSessions(store: AttendanceStoreOutputPort): ListAttendanceSessionsInputPort = ListAttendanceSessionsUseCase(store)
 
     @Bean
-    fun listEligibleAttendanceStudents(store: AttendanceStoreOutputPort): ListEligibleAttendanceStudentsInputPort =
-        ListEligibleAttendanceStudentsUseCase(store)
+    fun listEligibleAttendanceStudents(store: AttendanceStoreOutputPort): ListEligibleAttendanceStudentsInputPort = ListEligibleAttendanceStudentsUseCase(store)
 
     @Bean
-    fun getAttendanceSession(store: AttendanceStoreOutputPort): GetAttendanceSessionInputPort =
-        GetAttendanceSessionUseCase(store)
+    fun getAttendanceSession(store: AttendanceStoreOutputPort): GetAttendanceSessionInputPort = GetAttendanceSessionUseCase(store)
 
     @Bean
     fun recordAttendance(
         store: AttendanceStoreOutputPort,
-        idempotency: IdempotencyStoreOutputPort,
-        mapper: JsonSerializerOutputPort,
+        receipts: AttendanceReceiptStoreOutputPort,
+        fingerprints: AttendanceRequestFingerprintOutputPort,
         transactionRunner: TransactionRunnerOutputPort,
-    ): RecordAttendanceInputPort = RecordAttendanceUseCase(store, idempotency, mapper, transactionRunner)
+    ): RecordAttendanceInputPort = RecordAttendanceUseCase(store, receipts, fingerprints, transactionRunner)
 
     @Bean
     fun updateAttendance(

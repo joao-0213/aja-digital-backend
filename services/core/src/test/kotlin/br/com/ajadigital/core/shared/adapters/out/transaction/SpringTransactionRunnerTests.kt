@@ -1,25 +1,39 @@
 package br.com.ajadigital.core.shared.adapters.out.transaction
-
-import br.com.ajadigital.core.forum.domain.models.*
 import br.com.ajadigital.core.forum.application.models.*
-import br.com.ajadigital.core.shared.domain.models.SaveIdempotencyDto
+import br.com.ajadigital.core.forum.application.contracts.ForumDashboardTopic
+
+import br.com.ajadigital.core.assessment.domain.models.AssessmentKind
+import br.com.ajadigital.core.forum.application.models.*
+import br.com.ajadigital.core.shared.application.contracts.FieldChange
+import br.com.ajadigital.core.assessment.application.models.AssessmentReceiptKey
 import br.com.ajadigital.core.shared.domain.models.FindIdempotencyDto
-import br.com.ajadigital.core.shared.domain.models.TransactionRunDto
+import br.com.ajadigital.core.assessment.application.contracts.DashboardAssessment
+import br.com.ajadigital.core.assessment.application.contracts.ListDashboardAssessmentsQuery
 import br.com.ajadigital.core.assessment.domain.models.AssessmentDraft
-import br.com.ajadigital.core.assessment.application.models.CreateAssessmentDto
-import br.com.ajadigital.core.assessment.application.models.UpdateAssessmentDto
-import br.com.ajadigital.core.assessment.domain.models.AssessmentPage
+import br.com.ajadigital.core.assessment.application.models.AssessmentChanges
+import br.com.ajadigital.core.assessment.application.models.AssessmentDetails
+import br.com.ajadigital.core.assessment.application.models.AssessmentQuestionSelections
+import br.com.ajadigital.core.assessment.application.models.AssessmentResults
+import br.com.ajadigital.core.assessment.application.models.CreateAssessmentRecord
+import br.com.ajadigital.core.assessment.application.models.CreateAssessmentCommand
+import br.com.ajadigital.core.assessment.application.models.PublishAssessmentCommand
+import br.com.ajadigital.core.assessment.application.models.QuestionSnapshotQuery
+import br.com.ajadigital.core.assessment.application.models.GetAssessmentQuery
+import br.com.ajadigital.core.assessment.application.models.ListAssessmentsQuery
+import br.com.ajadigital.core.assessment.application.models.UpdateAssessmentCommand
+import br.com.ajadigital.core.assessment.application.models.UpdateAssessmentRecord
+import br.com.ajadigital.core.assessment.application.ports.out.AssessmentReadOutputPort
+import br.com.ajadigital.core.assessment.application.ports.out.AssessmentWriteOutputPort
 import br.com.ajadigital.core.assessment.domain.models.AssessmentQuestion
 import br.com.ajadigital.core.assessment.domain.models.BankQuestionSnapshot
 import br.com.ajadigital.core.assessment.domain.models.*
-import br.com.ajadigital.core.assessment.domain.ports.out.*
-import br.com.ajadigital.core.assessment.domain.ports.out.QuestionSnapshotProviderOutputPort
+import br.com.ajadigital.core.assessment.application.ports.out.QuestionSnapshotProviderOutputPort
 import br.com.ajadigital.core.assessment.application.usecases.CreateAssessmentUseCase
 import br.com.ajadigital.core.assessment.application.usecases.UpdateAssessmentUseCase
 import br.com.ajadigital.core.identity.application.contracts.AuthenticatedActor
-import br.com.ajadigital.core.academic.application.models.AcademicPage
 import br.com.ajadigital.core.forum.domain.models.TopicDraft
-import br.com.ajadigital.core.forum.domain.ports.out.TopicStoreOutputPort
+import br.com.ajadigital.core.forum.application.ports.out.TopicStoreOutputPort
+import br.com.ajadigital.core.forum.application.ports.out.ForumQuestionSnapshotProviderOutputPort
 import br.com.ajadigital.core.forum.application.usecases.CreateTopicUseCase
 import br.com.ajadigital.core.forum.application.usecases.ReplyToTopicUseCase
 import br.com.ajadigital.core.materials.adapters.out.serialization.JacksonMaterialPublicationReceipt
@@ -29,22 +43,22 @@ import br.com.ajadigital.core.materials.application.ports.out.MaterialWriteOutpu
 import br.com.ajadigital.core.materials.application.usecases.PublishMaterialsUseCase
 import br.com.ajadigital.core.shared.application.contracts.Page
 import br.com.ajadigital.core.shared.application.ports.out.EncodedIdempotencyStoreOutputPort
-import br.com.ajadigital.core.shared.domain.ports.out.IdempotencyStoreOutputPort
-import br.com.ajadigital.core.shared.domain.ports.out.TransactionRunnerOutputPort
+import br.com.ajadigital.core.shared.application.ports.out.TransactionRunnerOutputPort
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import tools.jackson.databind.json.JsonMapper
-import br.com.ajadigital.core.shared.adapters.out.serialization.JacksonJsonSerializer
+import br.com.ajadigital.core.forum.adapters.out.serialization.JacksonForumRequestFingerprint
 import br.com.ajadigital.core.shared.adapters.`in`.web.requests.toRequestValue
 import java.time.Instant
 
 class SpringTransactionRunnerTests {
     private val mapper = JsonMapper.builder().build()
-    private val serializer = JacksonJsonSerializer(mapper)
+    private val fingerprints = JacksonForumRequestFingerprint(mapper)
     private val teacher = AuthenticatedActor("teacher-1", "teacher", true, Instant.parse("2026-01-01T00:00:00Z"), "hash-1")
+    private fun forumTopic(id: String) = ForumTopicView(id, 1, "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z", null, "class-1", "sub-1", "Title", "Body", emptyList(), null, null, ForumAuthorView("teacher-1", "Teacher"), emptyList(), true, null, null, null)
 
     @Test
     fun `ManageTopics create calls question snapshots outside TransactionRunnerOutputPort`() {
@@ -52,71 +66,84 @@ class SpringTransactionRunnerTests {
         var snapshotInTx: Boolean? = null
         var txEntries = 0
         val runner = object : TransactionRunnerOutputPort {
-            override fun <T> run(request: TransactionRunDto<T>): T {
+            override fun <T> run(block: () -> T): T {
                 txEntries++
                 inTx = true
-                return try { request.block() } finally { inTx = false }
+                return try { block() } finally { inTx = false }
             }
         }
-        val snapshots = object : QuestionSnapshotProviderOutputPort {
-            override fun snapshots(request: br.com.ajadigital.core.assessment.domain.models.QuestionSnapshotProviderSnapshotsDto): List<BankQuestionSnapshot> { val (ids) = request; snapshotInTx = inTx; return ids.map { id -> BankQuestionSnapshot(id, 1, "hash-$id", "Math", "Algebra", "easy", "ENEM", 2025, "Q?", listOf("A", "B"), 0, "Exp", null) } }
+        val snapshots = object : ForumQuestionSnapshotProviderOutputPort {
+            override fun snapshots(request: ForumQuestionSnapshotQuery): List<ForumQuestionSnapshot> { snapshotInTx = inTx; return request.ids.map(::ForumQuestionSnapshot) }
         }
+        val topic = ForumTopicView("topic-1", 1, "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z", null, "class-1", "sub-1", "Title", "Body", emptyList(), null, null, ForumAuthorView("teacher-1", "Teacher"), emptyList(), true, null, null, null)
         val store = object : TopicStoreOutputPort {
-            override fun authorizeAndFindReplay(request: AuthorizeAndFindTopicReplayDto): Map<String, Any?>? = null
-            override fun authorizeReply(request: AuthorizeTopicReplyDto) {}
-            override fun create(request: CreateTopicRecordDto) = mapOf("id" to "topic-1")
-            override fun topics(request: ListStoredTopicsDto) = AcademicPage(emptyList(), 1, 20, 0)
-            override fun dashboardTopics(request: ListDashboardStoredTopicsDto) = emptyList<Map<String, Any?>>()
-            override fun topic(request: GetStoredTopicDto): Map<String, Any?>? = null
-            override fun reply(request: CreateTopicReplyRecordDto): Map<String, Any?>? = null
-            override fun read(request: MarkTopicReadRecordDto): Map<String, Any?>? = null
-            override fun solution(request: MarkTopicSolutionRecordDto): Map<String, Any?>? = null
-            override fun withdraw(request: WithdrawTopicRecordDto): Map<String, Any?>? = null
-            override fun vote(request: VoteTopicReplyRecordDto): Map<String, Any?>? = null
-            override fun withdrawReply(request: WithdrawTopicReplyRecordDto): Map<String, Any?>? = null
+            override fun authorizeAndFindReplay(request: FindTopicReplayQuery): ForumTopicView? = null
+            override fun authorizeReply(request: AuthorizeTopicReplyCommand) {}
+            override fun findReplyReceipt(request: FindForumReplyReceiptQuery): ForumTopicView? = null
+            override fun saveReplyReceipt(request: SaveForumReplyReceiptCommand) = Unit
+            override fun create(request: CreateTopicRecord) = topic
+            override fun topics(request: ListStoredTopicsQuery) = ForumTopicPage(emptyList(), 1, 20, 0)
+            override fun dashboardTopics(request: ListDashboardStoredTopicsQuery) = emptyList<ForumDashboardTopic>()
+            override fun topic(request: GetStoredTopicQuery): ForumTopicView? = null
+            override fun reply(request: CreateTopicReplyRecord): ForumTopicView? = null
+            override fun read(request: MarkTopicReadRecord): ForumTopicView? = null
+            override fun solution(request: MarkTopicSolutionRecord): ForumTopicView? = null
+            override fun withdraw(request: WithdrawTopicRecord): ForumTopicView? = null
+            override fun vote(request: VoteTopicReplyRecord): ForumTopicView? = null
+            override fun withdrawReply(request: WithdrawTopicReplyRecord): ForumTopicView? = null
         }
-        val idempotency = object : IdempotencyStoreOutputPort {
-            override fun find(request: FindIdempotencyDto): Map<String, Any?>? = null
-            override fun save(request: SaveIdempotencyDto) {}
-        }
+        val useCase = CreateTopicUseCase(store, snapshots, fingerprints)
+        val result = useCase.create(CreateTopicCommand(teacher, TopicDraft("class-1", "sub-1", "Title", "Body", emptyList(), "question", "q-1", null), "idem-key-1234"))
 
-        val useCase = CreateTopicUseCase(store, snapshots, serializer)
-        val result = useCase.create(CreateTopicDto(teacher, TopicDraft("class-1", "sub-1", "Title", "Body", emptyList(), "question", "q-1", null), "idem-key-1234"))
-
-        assertEquals("topic-1", result["id"])
+        assertEquals("topic-1", result.id)
         assertEquals(false, snapshotInTx)
         assertEquals(0, txEntries)
     }
 
     @Test
-    fun `ManageAssessments create and update call question snapshots without TransactionRunnerOutputPort`() {
-        var snapshotCalls = 0
+    fun `assessment create and update capture questions before the atomic write`() {
+        val calls = mutableListOf<String>()
         val snapshots = object : QuestionSnapshotProviderOutputPort {
-            override fun snapshots(request: br.com.ajadigital.core.assessment.domain.models.QuestionSnapshotProviderSnapshotsDto): List<BankQuestionSnapshot> { val (ids) = request; snapshotCalls++; return ids.map { id -> BankQuestionSnapshot(id, 1, "a".repeat(64), "Math", "Algebra", "easy", "ENEM", 2025, "Q?", listOf("A", "B"), 0, "Exp", null) } }
+            override fun snapshots(request: QuestionSnapshotQuery): List<BankQuestionSnapshot> {
+                calls += "fetch"
+                return request.ids.map { id ->
+                    BankQuestionSnapshot(id, 1, "a".repeat(64), "Math", "Algebra", "easy", "ENEM", 2025, "Q?", listOf("A", "B"), 0, "Exp", null)
+                }
+            }
         }
-        val store = object : AssessmentStoreOutputPort {
-            override fun authorizeWrite(request: br.com.ajadigital.core.assessment.domain.models.AssessmentStoreAuthorizeWriteDto): Unit {}
-            override fun create(request: br.com.ajadigital.core.assessment.domain.models.AssessmentStoreCreateDto): Map<String, Any?> = mapOf("id" to "assess-1")
-            override fun update(request: br.com.ajadigital.core.assessment.domain.models.AssessmentStoreUpdateDto): Map<String, Any?>? = mapOf("id" to request.id, "revision" to 2)
-            override fun publish(request: br.com.ajadigital.core.assessment.domain.models.AssessmentStorePublishDto): Map<String, Any?>? = throw UnsupportedOperationException()
-            override fun assessment(request: br.com.ajadigital.core.assessment.domain.models.AssessmentStoreAssessmentDto): Map<String, Any?>? = mapOf("id" to request.id, "revision" to 1, "moduleId" to "mod-1", "title" to "Quiz", "description" to "Desc", "kind" to "quiz", "maxGrade" to 10.0, "deadline" to null, "required" to true, "allowLate" to false, "questionIds" to listOf("q-1"))
-            override fun assessments(request: br.com.ajadigital.core.assessment.domain.models.AssessmentStoreAssessmentsDto): AssessmentPage = throw UnsupportedOperationException()
-            override fun dashboardAssessments(request: br.com.ajadigital.core.assessment.domain.models.AssessmentStoreDashboardAssessmentsDto): AssessmentPage = throw UnsupportedOperationException()
-            override fun pendingStudentCount(request: br.com.ajadigital.core.assessment.domain.models.AssessmentStorePendingStudentCountDto): Int = throw UnsupportedOperationException()
+        val draft = AssessmentDraft("mod-1", "Quiz", "Desc", AssessmentKind.QUIZ, 10.0, null, true, false)
+        val record = AssessmentRecord("assess-1", 1, Instant.EPOCH, Instant.EPOCH, null, draft, AssessmentState.Draft)
+        val store = object : AssessmentReadOutputPort, AssessmentWriteOutputPort {
+            override fun authorizeWrite(actor: AuthenticatedActor, moduleId: String) { calls += "authorize" }
+            override fun replay(request: AssessmentReceiptKey): AssessmentDetails.Staff? = null
+            override fun create(request: CreateAssessmentRecord): AssessmentDetails.Staff {
+                calls += "create"
+                assertEquals("q-1", request.questions.single().id)
+                return AssessmentDetails.Staff(record, emptyList(), false)
+            }
+            override fun update(request: UpdateAssessmentRecord): AssessmentDetails.Staff {
+                calls += "update"
+                assertEquals("q-2", request.questions?.single()?.id)
+                return AssessmentDetails.Staff(record.copy(revision = 2), emptyList(), false)
+            }
+            override fun publish(request: PublishAssessmentCommand): AssessmentDetails.Staff? = error("Not used")
+            override fun assessment(request: GetAssessmentQuery): AssessmentDetails.Staff = AssessmentDetails.Staff(record, emptyList(), false)
+            override fun assessments(request: ListAssessmentsQuery): AssessmentResults = error("Not used")
+            override fun dashboardAssessments(query: ListDashboardAssessmentsQuery): List<DashboardAssessment> = error("Not used")
+            override fun pendingStudentCount(actor: AuthenticatedActor): Int = error("Not used")
         }
-        val idempotency = object : IdempotencyStoreOutputPort {
-            override fun find(request: FindIdempotencyDto): Map<String, Any?>? = null
-            override fun save(request: SaveIdempotencyDto) {}
-        }
+        fun bank(id: String) = AssessmentQuestionSelections(listOf(AssessmentQuestionSelections.Selection.Bank(id)))
 
-        val createUseCase = CreateAssessmentUseCase(store, snapshots, idempotency, serializer)
-        val updateUseCase = UpdateAssessmentUseCase(store, snapshots, idempotency, serializer)
-        val createBody = mapper.readTree("""{"moduleId":"mod-1","title":"Quiz","description":"Desc","kind":"quiz","maxGrade":10,"deadline":null,"required":true,"allowLate":false,"questions":[{"source":"bank","questionId":"q-1"}]}""")
-        val updateBody = mapper.readTree("""{"expectedRevision":1,"confirmResetDrafts":true,"questions":[{"source":"bank","questionId":"q-2"}]}""")
-
-        assertEquals("assess-1", createUseCase.create(CreateAssessmentDto(teacher, "idem-create-1234", createBody.toRequestValue()))["id"])
-        assertEquals(2, updateUseCase.update(UpdateAssessmentDto(teacher, "assess-1", "idem-update-1234", updateBody.toRequestValue()))["revision"])
-        assertEquals(2, snapshotCalls)
+        val createUseCase = CreateAssessmentUseCase(store, snapshots)
+        val updateUseCase = UpdateAssessmentUseCase(store, store, snapshots)
+        val created = createUseCase.create(CreateAssessmentCommand(teacher, "idem-create-1234", "a".repeat(64), draft, bank("q-1")))
+        val updated = updateUseCase.update(UpdateAssessmentCommand(
+            teacher, created.record.id, "idem-update-1234", "b".repeat(64), 1,
+            AssessmentChanges(), FieldChange.Set(bank("q-2")), true,
+        ))
+        assertEquals("assess-1", created.record.id)
+        assertEquals(2, updated.record.revision)
+        assertEquals(listOf("authorize", "fetch", "create", "authorize", "fetch", "update"), calls)
     }
 
     @Test
@@ -125,10 +152,10 @@ class SpringTransactionRunnerTests {
         var rolledBack = false
         var committed = false
         val runner = object : TransactionRunnerOutputPort {
-            override fun <T> run(request: TransactionRunDto<T>): T {
+            override fun <T> run(block: () -> T): T {
                 inTx = true
                 return try {
-                    request.block().also { committed = true }
+                    block().also { committed = true }
                 } catch (e: Throwable) {
                     rolledBack = true
                     throw e
@@ -174,10 +201,10 @@ class SpringTransactionRunnerTests {
         var rolledBack = false
         var committed = false
         val runner = object : TransactionRunnerOutputPort {
-            override fun <T> run(request: TransactionRunDto<T>): T {
+            override fun <T> run(block: () -> T): T {
                 inTx = true
                 return try {
-                    request.block().also { committed = true }
+                    block().also { committed = true }
                 } catch (e: Throwable) {
                     rolledBack = true
                     throw e
@@ -191,39 +218,30 @@ class SpringTransactionRunnerTests {
         var replyInTx = false
         var idempotencySaveInTx = false
         val topicStore = object : TopicStoreOutputPort {
-            override fun authorizeAndFindReplay(request: AuthorizeAndFindTopicReplayDto): Map<String, Any?>? = null
-            override fun authorizeReply(request: AuthorizeTopicReplyDto) { authorizeReplyInTx = inTx }
-            override fun create(request: CreateTopicRecordDto) = emptyMap<String, Any?>()
-            override fun topics(request: ListStoredTopicsDto) = AcademicPage(emptyList(), 1, 20, 0)
-            override fun dashboardTopics(request: ListDashboardStoredTopicsDto) = emptyList<Map<String, Any?>>()
-            override fun topic(request: GetStoredTopicDto): Map<String, Any?>? = null
-            override fun reply(request: CreateTopicReplyRecordDto): Map<String, Any?>? {
+            override fun authorizeAndFindReplay(request: FindTopicReplayQuery): ForumTopicView? = null
+            override fun authorizeReply(request: AuthorizeTopicReplyCommand) { authorizeReplyInTx = inTx }
+            override fun findReplyReceipt(request: FindForumReplyReceiptQuery): ForumTopicView? { idempotencyFindInTx = inTx; return null }
+            override fun saveReplyReceipt(request: SaveForumReplyReceiptCommand) { idempotencySaveInTx = inTx; throw IllegalStateException("idempotency save failed") }
+            override fun create(request: CreateTopicRecord) = forumTopic("topic-1")
+            override fun topics(request: ListStoredTopicsQuery) = ForumTopicPage(emptyList(), 1, 20, 0)
+            override fun dashboardTopics(request: ListDashboardStoredTopicsQuery) = emptyList<ForumDashboardTopic>()
+            override fun topic(request: GetStoredTopicQuery): ForumTopicView? = null
+            override fun reply(request: CreateTopicReplyRecord): ForumTopicView? {
                 replyInTx = inTx
-                return mapOf("id" to "reply-1")
+                return forumTopic("topic-1")
             }
-            override fun read(request: MarkTopicReadRecordDto): Map<String, Any?>? = null
-            override fun solution(request: MarkTopicSolutionRecordDto): Map<String, Any?>? = null
-            override fun withdraw(request: WithdrawTopicRecordDto): Map<String, Any?>? = null
-            override fun vote(request: VoteTopicReplyRecordDto): Map<String, Any?>? = null
-            override fun withdrawReply(request: WithdrawTopicReplyRecordDto): Map<String, Any?>? = null
+            override fun read(request: MarkTopicReadRecord): ForumTopicView? = null
+            override fun solution(request: MarkTopicSolutionRecord): ForumTopicView? = null
+            override fun withdraw(request: WithdrawTopicRecord): ForumTopicView? = null
+            override fun vote(request: VoteTopicReplyRecord): ForumTopicView? = null
+            override fun withdrawReply(request: WithdrawTopicReplyRecord): ForumTopicView? = null
         }
         val snapshots = object : QuestionSnapshotProviderOutputPort {
-            override fun snapshots(request: br.com.ajadigital.core.assessment.domain.models.QuestionSnapshotProviderSnapshotsDto): List<BankQuestionSnapshot> = emptyList()
+            override fun snapshots(request: br.com.ajadigital.core.assessment.application.models.QuestionSnapshotQuery): List<BankQuestionSnapshot> = emptyList()
         }
-        val failingIdempotency = object : IdempotencyStoreOutputPort {
-            override fun find(request: FindIdempotencyDto): Map<String, Any?>? {
-                idempotencyFindInTx = inTx
-                return null
-            }
-            override fun save(request: SaveIdempotencyDto) {
-                idempotencySaveInTx = inTx
-                throw IllegalStateException("idempotency save failed")
-            }
-        }
-
-        val topicsUseCase = ReplyToTopicUseCase(topicStore, failingIdempotency, serializer, runner)
+        val topicsUseCase = ReplyToTopicUseCase(topicStore, fingerprints, runner)
         assertThrows(IllegalStateException::class.java) {
-            topicsUseCase.reply(ReplyToTopicDto(teacher, "topic-1", "Helpful reply", "idem-reply-1234"))
+            topicsUseCase.reply(ReplyToTopicCommand(teacher, "topic-1", "Helpful reply", "idem-reply-1234"))
         }
         assertTrue(authorizeReplyInTx)
         assertTrue(idempotencyFindInTx)

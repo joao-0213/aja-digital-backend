@@ -8,7 +8,7 @@ import br.com.ajadigital.core.curriculum.application.ports.`in`.ReorderModulesIn
 import br.com.ajadigital.core.curriculum.application.ports.out.SubjectStoreOutputPort
 import br.com.ajadigital.core.curriculum.domain.policies.CurriculumPolicy
 import br.com.ajadigital.core.shared.application.contracts.Page
-import br.com.ajadigital.core.shared.domain.ports.out.TransactionRunnerOutputPort
+import br.com.ajadigital.core.shared.application.ports.out.TransactionRunnerOutputPort
 
 class ReorderModulesUseCase(
     private val store: SubjectStoreOutputPort,
@@ -18,9 +18,18 @@ class ReorderModulesUseCase(
         val actor = request.actor
         CurriculumPolicy.requireWriterRole(actor.active, actor.role)
         CurriculumPolicy.validateOrder(request.revision, request.items)
-        store.reorderModules(StoreReorderModulesCommand(
-            request.subjectId, actor.id, actor.role, actor.sessionValidationReference, request.revision, request.items,
-            CurriculumPolicy.checkedPage(request.page), CurriculumPolicy.checkedSize(request.pageSize),
-        )).valueOrThrow()
+        store
+            .reorderModules(
+                StoreReorderModulesCommand(
+                    request.subjectId,
+                    actor.id,
+                    actor.role,
+                    actor.sessionValidationReference,
+                    request.revision,
+                    request.items,
+                    CurriculumPolicy.checkedPage(request.page),
+                    CurriculumPolicy.checkedSize(request.pageSize),
+                ),
+            ).valueOrThrow()
     }
 }

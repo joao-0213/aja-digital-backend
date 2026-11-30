@@ -224,7 +224,7 @@ class DashboardIntegrationTests : CoreIntegrationTestBase() {
             override fun getConnection(username: String, password: String): Connection = getConnection()
         }
         val store = JdbcTopicStore(JdbcTemplate(countingDataSource), tools.jackson.databind.json.JsonMapper.builder().build(), mutableClock, idempotencyStore)
-        assertEquals(1, store.dashboardTopics(br.com.ajadigital.core.forum.domain.models.ListDashboardStoredTopicsDto(teacherId, "teacher", sha256(teacherCookie), 5)).size)
+        assertEquals(1, store.dashboardTopics(br.com.ajadigital.core.forum.application.models.ListDashboardStoredTopicsQuery(teacherId, "teacher", sha256(teacherCookie), 5)).size)
         assertTrue(queryCount.get() <= 2, "Expected at most two SQL statements for the scoped topic summary, observed ${queryCount.get()}")
     }
 
@@ -380,20 +380,23 @@ class DashboardIntegrationTests : CoreIntegrationTestBase() {
         }
         val store = JdbcAnnouncementStore(
             JdbcTemplate(countingDataSource), tools.jackson.databind.json.JsonMapper.builder().build(), mutableClock,
-            AesGcmOutboxPayloadProtector(java.util.Base64.getEncoder().encodeToString(ByteArray(32))),
+            br.com.ajadigital.core.outbox.application.usecases.OutboxEventProducerUseCase(
+                AesGcmOutboxPayloadProtector(java.util.Base64.getEncoder().encodeToString(ByteArray(32)), tools.jackson.databind.json.JsonMapper.builder().build()),
+                br.com.ajadigital.core.outbox.adapters.out.persistence.JdbcOutboxEventWriter(JdbcTemplate(countingDataSource)),
+            ),
         )
         val sessionHash = sha256(studentCookie)
         repeat(3) { createB06Class(adminCookie) }
         capturedSql.clear()
         val classPage = JdbcAcademicStore(JdbcTemplate(countingDataSource), mutableClock).dashboardClasses(br.com.ajadigital.core.academic.application.models.AcademicStoreDashboardClassesDto(adminId, "admin", 100))
-        assertTrue(classPage.items.size >= 3)
-        assertTrue(classPage.items.all { it.containsKey("studentCount") })
+        assertTrue(classPage.size >= 3)
+        assertTrue(classPage.all { it.studentCount >= 0 })
         val classQueries = capturedSql.filter { it.contains("FROM core.classes", ignoreCase = true) }
         assertEquals(1, classQueries.size, classQueries.toString())
         assertTrue(Regex("\\bLIMIT\\s+\\?", RegexOption.IGNORE_CASE).containsMatchIn(classQueries.single()))
         capturedSql.clear()
-        val notices = store.dashboardAnnouncements(br.com.ajadigital.core.announcements.domain.models.ListDashboardAnnouncementRecordsDto(studentId, "student", sessionHash, 5))
-        val upcoming = store.dashboardUpcoming(br.com.ajadigital.core.announcements.domain.models.ListDashboardUpcomingRecordsDto(studentId, "student", sessionHash, "2026-11-12", "2026-12-12", 5))
+        val notices = store.dashboardAnnouncements(br.com.ajadigital.core.announcements.application.models.ListDashboardAnnouncementStoreQuery(studentId, "student", sessionHash, 5))
+        val upcoming = store.dashboardUpcoming(br.com.ajadigital.core.announcements.application.models.ListDashboardUpcomingStoreQuery(studentId, "student", sessionHash, "2026-11-12", "2026-12-12", 5))
         assertEquals(5, notices.size)
         assertEquals(5, upcoming.size)
         val announcementQueries = capturedSql.filter { it.contains("FROM core.announcements", ignoreCase = true) }

@@ -1,44 +1,40 @@
 package br.com.ajadigital.core.forum.application.usecases
-import br.com.ajadigital.core.forum.application.models.*
-
-import br.com.ajadigital.core.forum.domain.policies.ForumPolicy
-import br.com.ajadigital.core.shared.domain.models.TransactionRunDto
-
-import br.com.ajadigital.core.shared.domain.models.SaveIdempotencyDto
-import br.com.ajadigital.core.shared.domain.models.FindIdempotencyDto
-import br.com.ajadigital.core.academic.domain.exceptions.AcademicIdempotencyConflict
-import br.com.ajadigital.core.academic.domain.exceptions.AcademicNotFound
-import br.com.ajadigital.core.identity.domain.contracts.AuthenticatedActor
+import br.com.ajadigital.core.forum.application.models.AuthorizeTopicReplyCommand
+import br.com.ajadigital.core.forum.application.models.CreateTopicReplyRecord
+import br.com.ajadigital.core.forum.application.models.FindForumReplyReceiptQuery
+import br.com.ajadigital.core.forum.application.models.ForumTopicView
+import br.com.ajadigital.core.forum.application.models.ReplyToTopicCommand
+import br.com.ajadigital.core.forum.application.models.SaveForumReplyReceiptCommand
 import br.com.ajadigital.core.forum.application.ports.`in`.ReplyToTopicInputPort
-import br.com.ajadigital.core.forum.domain.ports.out.TopicStoreOutputPort
-import br.com.ajadigital.core.forum.application.models.ReplyToTopicDto
-import br.com.ajadigital.core.forum.domain.models.AuthorizeTopicReplyDto
-import br.com.ajadigital.core.forum.domain.models.CreateTopicReplyRecordDto
-import br.com.ajadigital.core.shared.domain.exceptions.IdempotencyKeyReuse
-import br.com.ajadigital.core.shared.domain.ports.out.IdempotencyStoreOutputPort
-import br.com.ajadigital.core.shared.domain.ports.out.TransactionRunnerOutputPort
-import br.com.ajadigital.core.shared.domain.ports.out.JsonSerializerOutputPort
-import br.com.ajadigital.core.shared.domain.models.SerializeJsonDto
+import br.com.ajadigital.core.forum.application.ports.out.ForumRequestFingerprintOutputPort
+import br.com.ajadigital.core.forum.application.ports.out.TopicStoreOutputPort
+import br.com.ajadigital.core.forum.domain.exceptions.ForumIdempotencyConflict
+import br.com.ajadigital.core.forum.domain.exceptions.ForumNotFound
+import br.com.ajadigital.core.forum.domain.policies.ForumPolicy
+import br.com.ajadigital.core.identity.application.contracts.AuthenticatedActor
+import br.com.ajadigital.core.shared.application.ports.out.TransactionRunnerOutputPort
 
 class ReplyToTopicUseCase(
     private val store: TopicStoreOutputPort,
-    private val idempotency: IdempotencyStoreOutputPort,
-    private val mapper: JsonSerializerOutputPort,
+    private val fingerprints: ForumRequestFingerprintOutputPort,
     private val transactionRunner: TransactionRunnerOutputPort,
 ) : ReplyToTopicInputPort {
-    override fun reply(request: ReplyToTopicDto): Map<String, Any?> = transactionRunner.run(TransactionRunDto {
-        val (actor, id, body, key) = request
-                ForumPolicy.writable(actor)
-        require(body.isNotBlank() && body.length <= 10000 && key.length in 8..128)
+    override fun reply(request: ReplyToTopicCommand): ForumTopicView = transactionRunner.run {
+        val actor = request.actor
+        val id = request.id
+        val body = request.body
+        val key = request.key
+        ForumPolicy.writable(actor.role, actor.active, actor.emailConfirmedAt != null)
+        require(body.isNotBlank() && body.length <= MAX_TEXT_LENGTH && key.length in MIN_IDEMPOTENCY_KEY_LENGTH..MAX_IDEMPOTENCY_KEY_LENGTH)
         val topicId = ForumPolicy.checkedId(id)
-        store.authorizeReply(AuthorizeTopicReplyDto(actor.id, actor.role, actor.sessionValidationReference, topicId))
-        val hash = ForumPolicy.sha256(mapper.serialize(SerializeJsonDto(mapOf("body" to body))))
-        try {
-            idempotency.find(FindIdempotencyDto(actor.id, "replyToTopic", "/topics/$topicId", key, hash))?.let { return@TransactionRunDto it }
-        } catch (_: IdempotencyKeyReuse) {
-            throw AcademicIdempotencyConflict()
-        }
-        (store.reply(CreateTopicReplyRecordDto(actor.id, actor.role, actor.sessionValidationReference, topicId, body)) ?: throw AcademicNotFound())
-            .also { idempotency.save(SaveIdempotencyDto(actor.id, "replyToTopic", "/topics/$topicId", key, hash, it)) }
-    })
+        store.authorizeReply(AuthorizeTopicReplyCommand(actor.id, actor.role, actor.sessionValidationReference, topicId))
+        val hash = fingerprints.reply(body)
+        store.findReplyReceipt(FindForumReplyReceiptQuery(actor.id, topicId, key, hash))?.let { return@run it }
+        (store.reply(CreateTopicReplyRecord(actor.id, actor.role, actor.sessionValidationReference, topicId, body)) ?: throw ForumNotFound())
+            .also { store.saveReplyReceipt(SaveForumReplyReceiptCommand(actor.id, topicId, key, hash, it)) }
+    }
 }
+
+private const val MIN_IDEMPOTENCY_KEY_LENGTH = 8
+private const val MAX_IDEMPOTENCY_KEY_LENGTH = 128
+private const val MAX_TEXT_LENGTH = 10000

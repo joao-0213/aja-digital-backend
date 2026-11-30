@@ -8,7 +8,9 @@ import br.com.ajadigital.core.announcements.application.ports.`in`.ListDashboard
 import br.com.ajadigital.core.announcements.application.ports.`in`.ListDashboardUpcomingEventsInputPort
 import br.com.ajadigital.core.announcements.application.ports.`in`.UpdateAnnouncementInputPort
 import br.com.ajadigital.core.announcements.application.ports.`in`.WithdrawAnnouncementInputPort
-import br.com.ajadigital.core.announcements.domain.ports.out.AnnouncementStoreOutputPort
+import br.com.ajadigital.core.announcements.application.ports.out.AnnouncementReceiptCodecOutputPort
+import br.com.ajadigital.core.announcements.application.ports.out.AnnouncementRequestFingerprintOutputPort
+import br.com.ajadigital.core.announcements.application.ports.out.AnnouncementStoreOutputPort
 import br.com.ajadigital.core.announcements.application.usecases.CreateAnnouncementUseCase
 import br.com.ajadigital.core.announcements.application.usecases.GetAnnouncementUseCase
 import br.com.ajadigital.core.announcements.application.usecases.ListAnnouncementsUseCase
@@ -17,21 +19,21 @@ import br.com.ajadigital.core.announcements.application.usecases.ListDashboardAn
 import br.com.ajadigital.core.announcements.application.usecases.ListDashboardUpcomingEventsUseCase
 import br.com.ajadigital.core.announcements.application.usecases.UpdateAnnouncementUseCase
 import br.com.ajadigital.core.announcements.application.usecases.WithdrawAnnouncementUseCase
-import br.com.ajadigital.core.shared.domain.ports.out.IdempotencyStoreOutputPort
-import br.com.ajadigital.core.shared.domain.ports.out.TransactionRunnerOutputPort
+import br.com.ajadigital.core.shared.application.ports.out.EncodedIdempotencyStoreOutputPort
+import br.com.ajadigital.core.shared.application.ports.out.TransactionRunnerOutputPort
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
-import br.com.ajadigital.core.shared.domain.ports.out.JsonSerializerOutputPort
 
 @Configuration
 class AnnouncementsConfiguration {
     @Bean
     fun createAnnouncement(
         store: AnnouncementStoreOutputPort,
-        mapper: JsonSerializerOutputPort,
-        idempotency: IdempotencyStoreOutputPort,
+        fingerprints: AnnouncementRequestFingerprintOutputPort,
+        idempotency: EncodedIdempotencyStoreOutputPort,
+        receiptCodec: AnnouncementReceiptCodecOutputPort,
         transactionRunner: TransactionRunnerOutputPort,
-    ): CreateAnnouncementInputPort = CreateAnnouncementUseCase(store, mapper, idempotency, transactionRunner)
+    ): CreateAnnouncementInputPort = CreateAnnouncementUseCase(store, fingerprints, idempotency, receiptCodec, transactionRunner)
 
     @Bean
     fun updateAnnouncement(
@@ -55,10 +57,8 @@ class AnnouncementsConfiguration {
     fun listCalendarEvents(store: AnnouncementStoreOutputPort): ListCalendarEventsInputPort = ListCalendarEventsUseCase(store)
 
     @Bean
-    fun listDashboardAnnouncements(store: AnnouncementStoreOutputPort): ListDashboardAnnouncementsInputPort =
-        ListDashboardAnnouncementsUseCase(store)
+    fun listDashboardAnnouncements(store: AnnouncementStoreOutputPort): ListDashboardAnnouncementsInputPort = ListDashboardAnnouncementsUseCase(store)
 
     @Bean
-    fun listDashboardUpcomingEvents(store: AnnouncementStoreOutputPort): ListDashboardUpcomingEventsInputPort =
-        ListDashboardUpcomingEventsUseCase(store)
+    fun listDashboardUpcomingEvents(store: AnnouncementStoreOutputPort): ListDashboardUpcomingEventsInputPort = ListDashboardUpcomingEventsUseCase(store)
 }

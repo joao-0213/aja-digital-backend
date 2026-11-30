@@ -8,6 +8,7 @@ import com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.springframework.transaction.annotation.Transactional
 
 /** Rules currently safe to run on the mixed legacy/target production tree. */
@@ -64,9 +65,33 @@ class CoreArchUnitTests {
 
     @Test
     fun `all currently compatible bytecode guarantees pass`() {
-        val violations = listOf(domainIsolation(), inboundBoundary(), noControllerConnectionFactoryDependency(), dashboardDoesNotCallConcreteUseCases())
+        val violations = listOf(
+            domainIsolation(), CoreBytecodeArchitectureRules.applicationIsolation(), inboundBoundary(), forbiddenAdapterDirection(),
+            CoreBytecodeArchitectureRules.outboundToInboundDirection(), noControllerConnectionFactoryDependency(), dashboardDoesNotCallConcreteUseCases(),
+        )
             .flatMap { rule -> rule.evaluate(production).failureReport.details }
+        val policyViolations = CoreBytecodeArchitectureRules.policyEffectFindings(production.toList())
+        val configurationViolations = CoreBytecodeArchitectureRules.configurationFindings(production.toList())
+        assertTrue(policyViolations.isEmpty(), policyViolations.joinToString("\n"))
+        assertTrue(configurationViolations.isEmpty(), configurationViolations.joinToString("\n"))
         assertFalse(violations.isNotEmpty(), violations.joinToString("\n"))
+    }
+
+    @Test
+    fun `cross feature dependencies use the explicit export inventory`() {
+        val findings = CoreFeatureDependencyRules.analyze(production.toList())
+        assertTrue(findings.isEmpty(), findings.joinToString("\n"))
+    }
+
+    @Test
+    fun `feature export rule shares valid and invalid bytecode fixtures`() {
+        val fixtures = ClassFileImporter().importClasses(
+            br.com.ajadigital.core.forum.architecturefixtures.ValidPublishedIdentityUse::class.java,
+            br.com.ajadigital.core.forum.architecturefixtures.ForbiddenAcademicOutputPortUse::class.java,
+        ).toList()
+        val findings = CoreFeatureDependencyRules.analyze(fixtures, enforceInventory = false)
+        assertTrue(findings.any { it.contains("AcademicStoreOutputPort") }, findings.joinToString("\n"))
+        assertTrue(findings.none { it.contains("AuthenticatedActor") }, findings.joinToString("\n"))
     }
 
     @Test
@@ -105,6 +130,12 @@ class CoreArchUnitTests {
             br.com.ajadigital.core.dashboard.domain.usecases.SafeDashboardGetDashboardUseCase::class.java,
             br.com.ajadigital.core.dashboard.application.usecases.TargetDashboardConcreteUseCase::class.java,
             br.com.ajadigital.core.dashboard.application.usecases.NewDashboardGetDashboardUseCase::class.java,
+            br.com.ajadigital.core.architecture.fixtures.application.ValidApplicationFixture::class.java,
+            br.com.ajadigital.core.architecture.fixtures.application.ApplicationFrameworkLeakFixture::class.java,
+            br.com.ajadigital.core.architecture.fixtures.application.ApplicationConfigurationLeakFixture::class.java,
+            br.com.ajadigital.core.architecture.fixtures.application.MisplacedConfigurationFixture::class.java,
+            br.com.ajadigital.core.architecture.fixtures.application.LiteBeanHostLeakFixture::class.java,
+            br.com.ajadigital.core.architecture.fixtures.configuration.ValidFixtureConfiguration::class.java,
         )
         val concreteUseCaseFailure = inboundBoundary().evaluate(fixtures).failureReport.details
         assertTrue(concreteUseCaseFailure.any { it.contains("InboundAdapterFixture") && it.contains("ConcreteFixtureUseCase") }, concreteUseCaseFailure.toString())
@@ -131,6 +162,14 @@ class CoreArchUnitTests {
         assertTrue(dashboardFailure.any { it.contains("LegacyDashboardGetDashboardUseCase") }, dashboardFailure.toString())
         assertTrue(dashboardFailure.any { it.contains("NewDashboardGetDashboardUseCase") }, dashboardFailure.toString())
         assertTrue(dashboardFailure.none { it.contains("SafeDashboardGetDashboardUseCase") }, dashboardFailure.toString())
+        val applicationFailure = CoreBytecodeArchitectureRules.applicationIsolation().evaluate(fixtures).failureReport.details
+        assertTrue(applicationFailure.any { it.contains("ApplicationFrameworkLeakFixture") }, applicationFailure.toString())
+        assertTrue(applicationFailure.none { it.contains("ValidApplicationFixture") }, applicationFailure.toString())
+        val configurationFailure = CoreBytecodeArchitectureRules.configurationFindings(fixtures.toList())
+        assertTrue(configurationFailure.any { it.contains("ApplicationConfigurationLeakFixture") }, configurationFailure.toString())
+        assertTrue(configurationFailure.any { it.contains("MisplacedConfigurationFixture") }, configurationFailure.toString())
+        assertTrue(configurationFailure.any { it.contains("LiteBeanHostLeakFixture") }, configurationFailure.toString())
+        assertTrue(configurationFailure.none { it.startsWith("br.com.ajadigital.core.architecture.fixtures.configuration.ValidFixtureConfiguration") }, configurationFailure.toString())
     }
 
     @Test
@@ -171,6 +210,71 @@ class CoreArchUnitTests {
     }
 
     @Test
+    fun `assessment authoring ports have typed contracts`() {
+        val classes = production.toList()
+        val names = setOf(
+            "CreateAssessmentInputPort", "UpdateAssessmentInputPort", "PublishAssessmentInputPort",
+            "GetAssessmentInputPort", "ListAssessmentsInputPort", "ListDashboardAssessmentsInputPort",
+            "CountPendingStudentAssessmentsInputPort", "AssessmentReadOutputPort", "AssessmentWriteOutputPort",
+            "QuestionSnapshotProviderOutputPort",
+        )
+        val ports = CoreContractTypeAnalyzer.selectRoots(classes).filter {
+            it.packageName.startsWith("br.com.ajadigital.core.assessment.") && it.simpleName in names
+        }
+        assertEquals(names, ports.map { it.simpleName }.toSet())
+        val findings = CoreContractTypeAnalyzer.analyze(classes, ports)
+        assertTrue(findings.isEmpty(), findings.joinToString("\n"))
+    }
+
+    @Test
+    fun `attempt ports use typed application contracts`() {
+        val names = setOf(
+            "AttemptStoreOutputPort", "CheckPracticeBlockedInputPort", "GetAttemptInputPort", "GetAttemptResultInputPort",
+            "ListAttemptsInputPort", "SaveAttemptAnswersInputPort", "StartAttemptInputPort", "SubmitAttemptInputPort",
+        )
+        val ports = CoreContractTypeAnalyzer.selectRoots(production.toList()).filter {
+            it.packageName.startsWith("br.com.ajadigital.core.assessment.") && it.simpleName in names
+        }
+        assertEquals(names, ports.map { it.simpleName }.toSet())
+        assertTrue(ports.all { it.packageName.contains(".application.ports.") })
+        val findings = CoreContractTypeAnalyzer.analyze(production.toList(), ports)
+        assertTrue(findings.isEmpty(), findings.joinToString("\n"))
+    }
+
+    @Test
+    fun `submission ports use typed application contracts`() {
+        val names = setOf(
+            "SubmissionStoreOutputPort", "CountPendingFeedbackInputPort", "CreateSubmissionInputPort",
+            "GetSubmissionInputPort", "ListSubmissionsInputPort", "PublishSubmissionFeedbackInputPort",
+            "SaveSubmissionFeedbackInputPort", "SubmitSubmissionInputPort", "UpdateSubmissionInputPort",
+        )
+        val ports = CoreContractTypeAnalyzer.selectRoots(production.toList()).filter {
+            it.packageName.startsWith("br.com.ajadigital.core.assessment.") && it.simpleName in names
+        }
+        assertEquals(names, ports.map { it.simpleName }.toSet())
+        assertTrue(ports.all { it.packageName.contains(".application.ports.") || it.simpleName == "SubmissionStoreOutputPort" })
+        val findings = CoreContractTypeAnalyzer.analyze(production.toList(), ports)
+        assertTrue(findings.isEmpty(), findings.joinToString("\n"))
+    }
+
+    @Test
+    fun `announcement ports use typed application contracts`() {
+        val names = setOf(
+            "AnnouncementStoreOutputPort", "CreateAnnouncementInputPort", "GetAnnouncementInputPort",
+            "ListAnnouncementsInputPort", "ListCalendarEventsInputPort", "ListDashboardAnnouncementsInputPort",
+            "ListDashboardUpcomingEventsInputPort", "UpdateAnnouncementInputPort", "WithdrawAnnouncementInputPort",
+            "AnnouncementReceiptCodecOutputPort", "OutboxEventProducerInputPort", "InsertOutboxEventOutputPort",
+        )
+        val ports = CoreContractTypeAnalyzer.selectRoots(production.toList()).filter {
+            (it.packageName.startsWith("br.com.ajadigital.core.announcements.") || it.packageName.startsWith("br.com.ajadigital.core.outbox.")) && it.simpleName in names
+        }
+        assertEquals(names, ports.map { it.simpleName }.toSet())
+        assertTrue(ports.all { it.packageName.contains(".application.ports.") })
+        val findings = CoreContractTypeAnalyzer.analyze(production.toList(), ports)
+        assertTrue(findings.isEmpty(), findings.joinToString("\n"))
+    }
+
+    @Test
     fun `contract walker preserves project generic bindings and only allows exact transaction callback`() {
         val fixtures = ClassFileImporter().importClasses(
             br.com.ajadigital.core.architecture.contractfixtures.application.contracts.Page::class.java,
@@ -200,26 +304,31 @@ class CoreArchUnitTests {
         assertTrue(findings.any { it.contains("transactioninvalid") && it.contains("only <T> run(block: () -> T): T is permitted") }, findings.toString())
     }
 
-    private fun domainIsolation(): ArchRule = noClasses()
-        .that().resideInAPackage("..domain..")
-        .should().dependOnClassesThat().resideInAnyPackage(
-            "org.springframework..", "tools.jackson..", "com.fasterxml.jackson..", "java.sql..", "javax.sql..",
-            "com.rabbitmq..", "jakarta..", "java.net.http..", "..adapters..", "..application..", "..configuration..",
+    @Test
+    fun `forum ports use typed application contracts`() {
+        val names = setOf(
+            "TopicStoreOutputPort", "ForumQuestionSnapshotProviderOutputPort", "CreateTopicInputPort",
+            "GetTopicInputPort", "ListTopicsInputPort", "ListDashboardTopicsInputPort", "ReplyToTopicInputPort",
+            "MarkTopicReadInputPort", "MarkTopicSolutionInputPort", "WithdrawTopicInputPort",
+            "VoteTopicReplyInputPort", "WithdrawTopicReplyInputPort",
         )
+        val classes = production.toList()
+        val ports = CoreContractTypeAnalyzer.selectRoots(classes).filter {
+            it.packageName.startsWith("br.com.ajadigital.core.forum.") && it.simpleName in names
+        }
+        assertEquals(names, ports.map { it.simpleName }.toSet())
+        assertTrue(ports.all { it.packageName.contains(".application.ports.") })
+        val findings = CoreContractTypeAnalyzer.analyze(classes, ports)
+        assertTrue(findings.isEmpty(), findings.joinToString("\n"))
+    }
 
-    private fun inboundBoundary(): ArchRule = noClasses()
-        .that().resideInAPackage("..adapters.in..")
-        .should().dependOnClassesThat().haveSimpleNameEndingWith("UseCase")
+    private fun domainIsolation(): ArchRule = CoreBytecodeArchitectureRules.domainIsolation()
 
-    private fun forbiddenAdapterDirection(): ArchRule = noClasses()
-        .that().resideInAPackage("..adapters.in..")
-        .should().dependOnClassesThat().resideInAPackage("..adapters.out..")
+    private fun inboundBoundary(): ArchRule = CoreBytecodeArchitectureRules.inboundBoundary()
 
-    private fun noControllerConnectionFactoryDependency(): ArchRule = noClasses().that().haveSimpleNameEndingWith("Controller")
-        .should().dependOnClassesThat().haveSimpleName("ConnectionFactory")
+    private fun forbiddenAdapterDirection(): ArchRule = CoreBytecodeArchitectureRules.inboundToOutboundDirection()
 
-    private fun dashboardDoesNotCallConcreteUseCases(): ArchRule = noClasses()
-        .that().haveSimpleNameEndingWith("GetDashboardUseCase")
-        .and().resideInAnyPackage("..dashboard.domain.usecases..", "..dashboard.application.usecases..")
-        .should().dependOnClassesThat().haveSimpleNameEndingWith("UseCase")
+    private fun noControllerConnectionFactoryDependency(): ArchRule = CoreBytecodeArchitectureRules.noControllerConnectionFactory()
+
+    private fun dashboardDoesNotCallConcreteUseCases(): ArchRule = CoreBytecodeArchitectureRules.dashboardDoesNotCallConcreteUseCases()
 }

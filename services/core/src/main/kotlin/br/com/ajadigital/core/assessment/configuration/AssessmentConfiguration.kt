@@ -6,8 +6,8 @@ import br.com.ajadigital.core.assessment.application.ports.`in`.CountPendingStud
 import br.com.ajadigital.core.assessment.application.ports.`in`.CreateAssessmentInputPort
 import br.com.ajadigital.core.assessment.application.ports.`in`.CreateSubmissionInputPort
 import br.com.ajadigital.core.assessment.application.ports.`in`.GetAssessmentInputPort
-import br.com.ajadigital.core.assessment.application.ports.`in`.GetAttemptResultInputPort
 import br.com.ajadigital.core.assessment.application.ports.`in`.GetAttemptInputPort
+import br.com.ajadigital.core.assessment.application.ports.`in`.GetAttemptResultInputPort
 import br.com.ajadigital.core.assessment.application.ports.`in`.GetSubmissionInputPort
 import br.com.ajadigital.core.assessment.application.ports.`in`.ListAssessmentsInputPort
 import br.com.ajadigital.core.assessment.application.ports.`in`.ListAttemptsInputPort
@@ -22,18 +22,19 @@ import br.com.ajadigital.core.assessment.application.ports.`in`.SubmitAttemptInp
 import br.com.ajadigital.core.assessment.application.ports.`in`.SubmitSubmissionInputPort
 import br.com.ajadigital.core.assessment.application.ports.`in`.UpdateAssessmentInputPort
 import br.com.ajadigital.core.assessment.application.ports.`in`.UpdateSubmissionInputPort
-import br.com.ajadigital.core.assessment.domain.ports.out.AssessmentStoreOutputPort
-import br.com.ajadigital.core.assessment.domain.ports.out.AttemptStoreOutputPort
-import br.com.ajadigital.core.assessment.domain.ports.out.QuestionSnapshotProviderOutputPort
-import br.com.ajadigital.core.assessment.domain.ports.out.SubmissionStoreOutputPort
+import br.com.ajadigital.core.assessment.application.ports.out.AssessmentReadOutputPort
+import br.com.ajadigital.core.assessment.application.ports.out.AssessmentWriteOutputPort
+import br.com.ajadigital.core.assessment.application.ports.out.AttemptStoreOutputPort
+import br.com.ajadigital.core.assessment.application.ports.out.QuestionSnapshotProviderOutputPort
+import br.com.ajadigital.core.assessment.application.ports.out.SubmissionStoreOutputPort
 import br.com.ajadigital.core.assessment.application.usecases.CheckPracticeBlockedUseCase
 import br.com.ajadigital.core.assessment.application.usecases.CountPendingFeedbackUseCase
 import br.com.ajadigital.core.assessment.application.usecases.CountPendingStudentAssessmentsUseCase
 import br.com.ajadigital.core.assessment.application.usecases.CreateAssessmentUseCase
 import br.com.ajadigital.core.assessment.application.usecases.CreateSubmissionUseCase
 import br.com.ajadigital.core.assessment.application.usecases.GetAssessmentUseCase
-import br.com.ajadigital.core.assessment.application.usecases.GetAttemptUseCase
 import br.com.ajadigital.core.assessment.application.usecases.GetAttemptResultUseCase
+import br.com.ajadigital.core.assessment.application.usecases.GetAttemptUseCase
 import br.com.ajadigital.core.assessment.application.usecases.GetSubmissionUseCase
 import br.com.ajadigital.core.assessment.application.usecases.ListAssessmentsUseCase
 import br.com.ajadigital.core.assessment.application.usecases.ListAttemptsUseCase
@@ -48,53 +49,47 @@ import br.com.ajadigital.core.assessment.application.usecases.SubmitAttemptUseCa
 import br.com.ajadigital.core.assessment.application.usecases.SubmitSubmissionUseCase
 import br.com.ajadigital.core.assessment.application.usecases.UpdateAssessmentUseCase
 import br.com.ajadigital.core.assessment.application.usecases.UpdateSubmissionUseCase
-import br.com.ajadigital.core.shared.domain.ports.out.IdempotencyStoreOutputPort
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
-import br.com.ajadigital.core.shared.domain.ports.out.JsonSerializerOutputPort
 
 @Configuration
 class AssessmentConfiguration {
     @Bean
     fun createAssessment(
-        store: AssessmentStoreOutputPort,
+        store: AssessmentWriteOutputPort,
         snapshots: QuestionSnapshotProviderOutputPort,
-        idempotency: IdempotencyStoreOutputPort,
-        mapper: JsonSerializerOutputPort,
-    ): CreateAssessmentInputPort = CreateAssessmentUseCase(store, snapshots, idempotency, mapper)
+    ): CreateAssessmentInputPort = CreateAssessmentUseCase(store, snapshots)
 
     @Bean
     fun updateAssessment(
-        store: AssessmentStoreOutputPort,
+        store: AssessmentWriteOutputPort,
+        read: AssessmentReadOutputPort,
         snapshots: QuestionSnapshotProviderOutputPort,
-        idempotency: IdempotencyStoreOutputPort,
-        mapper: JsonSerializerOutputPort,
-    ): UpdateAssessmentInputPort = UpdateAssessmentUseCase(store, snapshots, idempotency, mapper)
+    ): UpdateAssessmentInputPort = UpdateAssessmentUseCase(store, read, snapshots)
 
     @Bean
     fun publishAssessment(
-        store: AssessmentStoreOutputPort,
-        idempotency: IdempotencyStoreOutputPort,
-        mapper: JsonSerializerOutputPort,
-    ): PublishAssessmentInputPort = PublishAssessmentUseCase(store, idempotency, mapper)
+        store: AssessmentWriteOutputPort,
+        read: AssessmentReadOutputPort,
+    ): PublishAssessmentInputPort = PublishAssessmentUseCase(store, read)
 
     @Bean
-    fun getAssessment(store: AssessmentStoreOutputPort): GetAssessmentInputPort = GetAssessmentUseCase(store)
+    fun getAssessment(store: AssessmentReadOutputPort): GetAssessmentInputPort = GetAssessmentUseCase(store)
 
     @Bean
-    fun listAssessments(store: AssessmentStoreOutputPort): ListAssessmentsInputPort = ListAssessmentsUseCase(store)
+    fun listAssessments(store: AssessmentReadOutputPort): ListAssessmentsInputPort = ListAssessmentsUseCase(store)
 
     @Bean
-    fun listDashboardAssessments(store: AssessmentStoreOutputPort): ListDashboardAssessmentsInputPort = ListDashboardAssessmentsUseCase(store)
+    fun listDashboardAssessments(store: AssessmentReadOutputPort): ListDashboardAssessmentsInputPort = ListDashboardAssessmentsUseCase(store)
 
     @Bean
-    fun countPendingStudentAssessments(store: AssessmentStoreOutputPort): CountPendingStudentAssessmentsInputPort = CountPendingStudentAssessmentsUseCase(store)
+    fun countPendingStudentAssessments(store: AssessmentReadOutputPort): CountPendingStudentAssessmentsInputPort = CountPendingStudentAssessmentsUseCase(store)
 
     @Bean
     fun checkPracticeBlocked(store: AttemptStoreOutputPort): CheckPracticeBlockedInputPort = CheckPracticeBlockedUseCase(store)
 
     @Bean
-    fun startAttempt(store: AttemptStoreOutputPort, mapper: JsonSerializerOutputPort): StartAttemptInputPort = StartAttemptUseCase(store, mapper)
+    fun startAttempt(store: AttemptStoreOutputPort): StartAttemptInputPort = StartAttemptUseCase(store)
 
     @Bean
     fun listAttempts(store: AttemptStoreOutputPort): ListAttemptsInputPort = ListAttemptsUseCase(store)
@@ -106,13 +101,13 @@ class AssessmentConfiguration {
     fun saveAttemptAnswers(store: AttemptStoreOutputPort): SaveAttemptAnswersInputPort = SaveAttemptAnswersUseCase(store)
 
     @Bean
-    fun submitAttempt(store: AttemptStoreOutputPort, mapper: JsonSerializerOutputPort): SubmitAttemptInputPort = SubmitAttemptUseCase(store, mapper)
+    fun submitAttempt(store: AttemptStoreOutputPort): SubmitAttemptInputPort = SubmitAttemptUseCase(store)
 
     @Bean
     fun getAttemptResult(store: AttemptStoreOutputPort): GetAttemptResultInputPort = GetAttemptResultUseCase(store)
 
     @Bean
-    fun createSubmission(store: SubmissionStoreOutputPort, mapper: JsonSerializerOutputPort): CreateSubmissionInputPort = CreateSubmissionUseCase(store, mapper)
+    fun createSubmission(store: SubmissionStoreOutputPort): CreateSubmissionInputPort = CreateSubmissionUseCase(store)
 
     @Bean
     fun listSubmissions(store: SubmissionStoreOutputPort): ListSubmissionsInputPort = ListSubmissionsUseCase(store)
@@ -127,11 +122,11 @@ class AssessmentConfiguration {
     fun updateSubmission(store: SubmissionStoreOutputPort): UpdateSubmissionInputPort = UpdateSubmissionUseCase(store)
 
     @Bean
-    fun submitSubmission(store: SubmissionStoreOutputPort, mapper: JsonSerializerOutputPort): SubmitSubmissionInputPort = SubmitSubmissionUseCase(store, mapper)
+    fun submitSubmission(store: SubmissionStoreOutputPort): SubmitSubmissionInputPort = SubmitSubmissionUseCase(store)
 
     @Bean
     fun saveSubmissionFeedback(store: SubmissionStoreOutputPort): SaveSubmissionFeedbackInputPort = SaveSubmissionFeedbackUseCase(store)
 
     @Bean
-    fun publishSubmissionFeedback(store: SubmissionStoreOutputPort, mapper: JsonSerializerOutputPort): PublishSubmissionFeedbackInputPort = PublishSubmissionFeedbackUseCase(store, mapper)
+    fun publishSubmissionFeedback(store: SubmissionStoreOutputPort): PublishSubmissionFeedbackInputPort = PublishSubmissionFeedbackUseCase(store)
 }

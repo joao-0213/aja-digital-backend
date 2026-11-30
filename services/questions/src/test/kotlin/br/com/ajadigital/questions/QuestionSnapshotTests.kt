@@ -1,7 +1,7 @@
 package br.com.ajadigital.questions
 
-import br.com.ajadigital.questions.domain.question.Question
-import br.com.ajadigital.questions.domain.question.toSnapshot
+import br.com.ajadigital.questions.catalog.domain.models.Question
+import br.com.ajadigital.questions.catalog.domain.models.toSnapshot
 import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Test
 import java.time.Instant
