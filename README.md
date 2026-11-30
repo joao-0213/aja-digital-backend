@@ -47,4 +47,18 @@ docker compose --env-file env.integrated.example -f compose.integrated.yaml -p a
 
 O comando preserva o volume do PostgreSQL. Para repetir a apresentação com os mesmos dados, use o mesmo nome de projeto Compose e o mesmo arquivo de ambiente.
 
-Para configuração de portas, prévia estática, testes e execução dos serviços, consulte o [guia de desenvolvimento local](docs/backend/local-development.md). O [registro da INT-06](docs/backend/validation-INT-06.md) descreve os fluxos homologados. As fronteiras dos serviços estão em [ARCHITECTURE.md](ARCHITECTURE.md) e a API pública está no [OpenAPI](docs/http/openapi.json).
+## Desenvolvimento
+
+Para usar outras portas ou desativar a carga demonstrativa (`DEMO_SEED_ENABLED=false`), copie `env.integrated.example` para `.env.integrated` e passe a cópia em `--env-file`. Ao mudar a origem do frontend, ajuste `API_ALLOWED_ORIGINS` e `EMAIL_ACTION_BASE_URL`. Ao mudar a URL pública da API, ajuste `CORE_PUBLIC_API_URL`.
+
+Para enviar pelo Resend, configure `EMAIL_PROVIDER_MODE=resend`, `EMAIL_PROVIDER_URL=https://api.resend.com/emails` e um domínio de remetente verificado em `EMAIL_PROVIDER_FROM`. Forneça `EMAIL_PROVIDER_TOKEN` pelo ambiente ou gerenciador de segredos.
+
+Os testes de integração usam JDK 21 e Docker. Rode `./gradlew test` no diretório de cada serviço (ou `gradlew.bat test` no Windows). Na raiz, `python3 scripts/check-gateway-routes.py` verifica as rotas do gateway contra o contrato público.
+
+## Serviços e API
+
+- **Core** mantém identidade, sessões, autorização acadêmica, arquivos e snapshots de avaliações. Registra os eventos de notificação em um outbox transacional e os publica no RabbitMQ.
+- **Questions** mantém o acervo e fornece snapshots por uma interface privada. Consulta o Core por HTTP autenticado para validar sessão e autorização de prática.
+- **Email** consome os eventos do Core pelo RabbitMQ e mantém o estado de entrega.
+
+Cada serviço usa seu próprio schema e sua própria role no PostgreSQL. O gateway encaminha as rotas públicas de `/api/v1`, que usam o cookie de sessão `aja_session`. Consulte o [contrato OpenAPI](docs/http/openapi.json) para os endpoints, parâmetros e respostas.

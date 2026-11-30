@@ -26,5 +26,14 @@ graphify-out/
 .DS_Store
 Thumbs.db
 
+# Local agent configuration and internal documentation
+/.agents/
+/.codex/
+/AGENTS.md
+/ARCHITECTURE.md
+/docs/**
+!/docs/http/
+!/docs/http/openapi.json
+/services/*/docs/
+/services/*/README.md
 artigo.tex
-.agents/

@@ -4,6 +4,14 @@
 **/*.env
 env.integrated
 graphify-out
+.agents
+.codex
+AGENTS.md
+ARCHITECTURE.md
+docs/**
+!docs/http/openapi.json
+services/*/docs
+services/*/README.md
 **/build
 **/.gradle
 **/runtime
