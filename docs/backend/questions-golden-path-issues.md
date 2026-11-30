@@ -8,6 +8,8 @@ For issues #2–#4, write the ArchUnit rule for each boundary before editing the
 
 ## #1 · Characterize Questions contracts before refactoring
 
+Evidence: [issue #1 characterization baseline](questions-golden-path-issue-1-evidence.md).
+
 Inventory the three public question operations, private snapshot batch, health probes, origin filter, Core HTTP calls and Questions-owned database access. Map existing tests to those boundaries and add focused characterization cases for uncovered observable behavior.
 
 - Pin cookie and origin handling, error precedence and envelopes, pagination/sort defaults, string IDs, image URLs, and answer visibility.
@@ -18,6 +20,8 @@ Inventory the three public question operations, private snapshot batch, health p
 ## #2 · Align Questions packages and wiring with Core
 
 Depends on #1.
+
+Evidence: [issue #2 architecture and characterization evidence](questions-golden-path-issue-2-evidence.md).
 
 Apply the feature-first layout from the Core golden path guide to the catalog and health code. Split co-located controllers, HTTP DTOs, handlers, models and failures into matching Kotlin files. Place ports, adapters and Spring wiring with their owning feature. Keep the application entry point discoverable.
 
@@ -53,6 +57,8 @@ Move the practice workflow from `QuestionController` into a `PracticeQuestionInp
 ## #5 · Enforce Questions conventions with ktlint, detekt and Konsist
 
 Depends on #4.
+
+Evidence: [issue #5 verification evidence](questions-golden-path-issue-5-evidence.md).
 
 Use the [Core Gradle build](../../services/core/build.gradle) and [Core Konsist tests](../../services/core/src/test/kotlin/br/com/ajadigital/core/CoreKonsistTests.kt) as references for the Questions verification build.
 

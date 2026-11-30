@@ -1,7 +1,8 @@
 package br.com.ajadigital.questions
 
-import br.com.ajadigital.questions.application.health.CheckServiceHealth
-import br.com.ajadigital.questions.ports.out.HealthProbe
+import br.com.ajadigital.questions.health.application.usecases.CheckServiceHealth
+import br.com.ajadigital.questions.health.application.ports.out.HealthProbe
+import br.com.ajadigital.questions.health.adapters.`in`.controllers.HealthController
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 

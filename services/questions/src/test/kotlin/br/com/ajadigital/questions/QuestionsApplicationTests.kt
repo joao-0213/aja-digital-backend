@@ -1,5 +1,7 @@
 package br.com.ajadigital.questions
 
+import br.com.ajadigital.questions.catalog.QuestionCatalogContract
+import br.com.ajadigital.questions.catalog.adapters.out.persistence.JdbcQuestionCatalog
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertThrows
@@ -94,6 +96,7 @@ class QuestionsOpenApiCoverageConfiguration {
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class QuestionsApplicationTests @Autowired constructor(
     private val jdbc: JdbcTemplate,
+    private val questionCatalog: JdbcQuestionCatalog,
     private val flyway: Flyway,
     @LocalServerPort private val port: Int,
     private val openApiCoverage: QuestionsOpenApiCoverageFilter,
@@ -110,7 +113,7 @@ class QuestionsApplicationTests @Autowired constructor(
         val response = RestClient.create().get().uri("http://localhost:$port/api/v1/questions")
             .exchange { _, result -> result.statusCode.value() to result.body.readAllBytes().decodeToString() }
         assertEquals(401, response.first)
-        assertTrue(response.second.contains("SESSION_REQUIRED"))
+        assertErrorEnvelope(response, "SESSION_REQUIRED", "A valid session is required")
     }
 
     @Test
@@ -144,6 +147,12 @@ class QuestionsApplicationTests @Autowired constructor(
 
     @Test
     @Sql("/question-catalog-v1.sql")
+    fun `catalog output port contract holds for PostgreSQL adapter`() {
+        QuestionCatalogContract.assertPaginationAvailabilityAndOrdering(questionCatalog)
+    }
+
+    @Test
+    @Sql("/question-catalog-v1.sql")
     fun `public question list filters and paginates without exposing the answer`() {
         val response = get("/questions?subject=Matemática&difficulty=easy&institution=AJA&year=1&page=1&pageSize=1&sort=-id")
         assertEquals(200, response.first)
@@ -152,6 +161,17 @@ class QuestionsApplicationTests @Autowired constructor(
         assertTrue(response.second.contains("\"total\":2"))
         assertFalse(response.second.contains("correctOption"))
         assertFalse(response.second.contains("explanation"))
+    }
+
+    @Test
+    @Sql("/question-catalog-v1.sql")
+    fun `public question list applies the contract pagination and sort defaults`() {
+        val response = get("/questions")
+        assertEquals(200, response.first)
+        assertTrue(response.second.contains("\"page\":1"))
+        assertTrue(response.second.contains("\"pageSize\":20"))
+        assertTrue(response.second.contains("\"total\":3"))
+        assertTrue(Regex("\"id\":\"([^\"]+)\"").findAll(response.second).map { it.groupValues[1] }.toList() == listOf("q-image", "q1", "q2"), response.second)
     }
 
     @Test
@@ -167,6 +187,7 @@ class QuestionsApplicationTests @Autowired constructor(
     fun `unknown list query parameters are rejected after session validation`() {
         val authenticated = get("/questions?unexpected=1")
         assertEquals(422, authenticated.first)
+        assertErrorEnvelope(authenticated, "VALIDATION_ERROR", "Request is invalid")
 
         val unauthenticated = RestClient.create().get().uri("http://localhost:$port/api/v1/questions?unexpected=1")
             .exchange { _, response -> response.statusCode.value() }
@@ -235,6 +256,17 @@ class QuestionsApplicationTests @Autowired constructor(
         val continuouslyChanging = postPractice("q1", 1, "H".repeat(43))
         assertEquals(409, continuouslyChanging.first)
         assertFalse(continuouslyChanging.second.contains("\"correct\""))
+        assertErrorEnvelope(continuouslyChanging, "CONFLICT", "Question changed while practice was being resolved")
+    }
+
+    @Test
+    @Sql("/question-catalog-v1.sql")
+    fun `practice revalidates the choice when a revision removes that option`() {
+        jdbc.update("UPDATE questions.question_bank SET options=ARRAY['First','Second','Third'] WHERE id='q1'")
+        val response = postPractice("q1", 2, "I".repeat(43))
+        assertEquals(422, response.first)
+        assertErrorEnvelope(response, "VALIDATION_ERROR", "Request is invalid")
+        assertFalse(response.second.contains("\"correct\""))
     }
 
     @Test
@@ -254,6 +286,7 @@ class QuestionsApplicationTests @Autowired constructor(
         assertEquals(409, response.first)
         assertFalse(response.second.contains("\"correct\""))
         assertFalse(response.second.contains("Subtraia 3"))
+        assertErrorEnvelope(response, "CONFLICT", "Practice is unavailable during an active quiz attempt")
     }
 
     @Test
@@ -263,6 +296,7 @@ class QuestionsApplicationTests @Autowired constructor(
         assertEquals(503, response.first)
         assertFalse(response.second.contains("\"correct\""))
         assertFalse(response.second.contains("Subtraia 3"))
+        assertErrorEnvelope(response, "API_UNAVAILABLE", "Service dependencies are unavailable")
     }
 
     @Test
@@ -294,13 +328,32 @@ class QuestionsApplicationTests @Autowired constructor(
 
     @Test
     @Sql("/question-catalog-v1.sql")
-    fun `private snapshot rejects a batch with a withdrawn question atomically`() {
+    fun `private snapshot batch returns snapshots in request order`() {
         val response = RestClient.create().post().uri("http://localhost:$port/internal/v1/snapshots")
+            .header("X-AJA-Service-Token", "questions-core-test-token-0123456789")
+            .contentType(MediaType.APPLICATION_JSON).body("""{"ids":["q2","q1"]}""")
+            .exchange { _, result -> result.statusCode.value() to result.body.readAllBytes().decodeToString() }
+        assertEquals(200, response.first)
+        assertEquals(listOf("q2", "q1"), Regex("\"questionId\":\"([^\"]+)\"").findAll(response.second).map { it.groupValues[1] }.toList(), response.second)
+    }
+
+    @Test
+    @Sql("/question-catalog-v1.sql")
+    fun `private snapshot rejects a batch with a withdrawn question atomically`() {
+        val client = RestClient.create()
+        val response = client.post().uri("http://localhost:$port/internal/v1/snapshots")
             .header("X-AJA-Service-Token", "questions-core-test-token-0123456789")
             .contentType(MediaType.APPLICATION_JSON).body("""{"ids":["q1","q-withdrawn"]}""")
             .exchange { _, result -> result.statusCode.value() to result.body.readAllBytes().decodeToString() }
         assertEquals(404, response.first)
         assertFalse(response.second.contains("q1"))
+        val missing = client.post().uri("http://localhost:$port/internal/v1/snapshots")
+            .header("X-AJA-Service-Token", "questions-core-test-token-0123456789")
+            .contentType(MediaType.APPLICATION_JSON).body("""{"ids":["q1","q-missing"]}""")
+            .exchange { _, result -> result.statusCode.value() to result.body.readAllBytes().decodeToString() }
+        assertEquals(404, missing.first)
+        assertFalse(missing.second.contains("q1"))
+        assertErrorEnvelope(missing, "NOT_FOUND", "Resource was not found")
     }
 
     @Test
@@ -332,6 +385,13 @@ class QuestionsApplicationTests @Autowired constructor(
         .contentType(MediaType.APPLICATION_JSON).body("""{"choice":$choice}""")
         .exchange { _, response -> response.statusCode.value() to response.body.readAllBytes().decodeToString() }
 
+    private fun assertErrorEnvelope(response: Pair<Int, String>, code: String, message: String) {
+        val error = tools.jackson.databind.json.JsonMapper.builder().build().readTree(response.second).get("error")
+        assertEquals(code, error?.get("code")?.asText(), response.second)
+        assertEquals(message, error?.get("message")?.asText(), response.second)
+        assertTrue(error?.get("requestId")?.asText()?.matches(Regex("[0-9a-f-]{36}")) == true, response.second)
+    }
+
     @Test
     fun serviceUsesOwnedSchemaAndRole() {
         assertEquals("questions", jdbc.queryForObject("select current_schema()", String::class.java))
@@ -360,7 +420,7 @@ class QuestionsApplicationTests @Autowired constructor(
             createContext("/internal/v1/session") { request ->
                 val validToken = request.requestHeaders.getFirst("X-AJA-Service-Token") == "questions-core-test-token-0123456789"
                 val cookie = request.requestHeaders.getFirst("Cookie")
-                val validSession = cookie in setOf("aja_session=${"A".repeat(43)}", "aja_session=${"D".repeat(43)}", "aja_session=${"F".repeat(43)}", "aja_session=${"G".repeat(43)}", "aja_session=${"H".repeat(43)}")
+                val validSession = cookie in setOf("aja_session=${"A".repeat(43)}", "aja_session=${"D".repeat(43)}", "aja_session=${"F".repeat(43)}", "aja_session=${"G".repeat(43)}", "aja_session=${"H".repeat(43)}", "aja_session=${"I".repeat(43)}")
                 val status = when {
                     !validToken -> 403
                     request.requestMethod == "POST" && cookie == "aja_session=${"F".repeat(43)}" -> 503
@@ -374,6 +434,11 @@ class QuestionsApplicationTests @Autowired constructor(
                     DriverManager.getConnection("${postgres.jdbcUrl}&currentSchema=questions", "questions", "questions-test").use { connection ->
                         val revisionCondition = if (cookie == "aja_session=${"G".repeat(43)}") "revision=1" else "true"
                         connection.createStatement().use { it.execute("UPDATE questions.question_bank SET revision=revision+1,correct_option=0,explanation='Changed during Core' WHERE id='q1' AND $revisionCondition") }
+                    }
+                }
+                if (practice && cookie == "aja_session=${"I".repeat(43)}") {
+                    DriverManager.getConnection("${postgres.jdbcUrl}&currentSchema=questions", "questions", "questions-test").use { connection ->
+                        connection.createStatement().use { it.execute("UPDATE questions.question_bank SET revision=revision+1,options=ARRAY['First','Second'] WHERE id='q1'") }
                     }
                 }
                 val body = if (status == 200 && practice) """{"blocked":${cookie == "aja_session=${"D".repeat(43)}"}}"""
