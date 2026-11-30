@@ -1,10 +1,10 @@
 # Questões do Enem no AJA Digital
 
-O seed inclui 120 questões da primeira aplicação regular, nos cadernos azuis de 2017 a 2021. São seis questões por área por ano, duas de cada dificuldade. As cinco figuras ficam no serviço Core com descrição acessível. O serviço Questions guarda o enunciado, as cinco alternativas, o índice do gabarito, a resolução e a referência da imagem.
+O seed inclui 120 questões da primeira aplicação regular, nos cadernos azuis de 2017 a 2021. São seis questões por área por ano, duas de cada dificuldade. As 26 figuras incluem mapas, gráficos, diagramas e outros recursos visuais nas quatro áreas e nos três níveis de dificuldade. Elas ficam no serviço Core com descrição acessível. O serviço Questions guarda o enunciado, as cinco alternativas, o índice do gabarito, a resolução e a referência da imagem.
 
 ## Inicialização
 
-O Compose integrado chama o seed após as migrações. O Compose de produção usa o mesmo script após preparar sua configuração de demonstração. Ambos leem os CSVs empacotados, inclusive os bytes das imagens. A carga não requer Python nem acesso à internet. O lote tem um marcador próprio em cada serviço e pode ser aplicado sobre um volume que já recebeu o seed anterior. A inserção é transacional por serviço. Uma colisão de ID interrompe a transação. Se só a etapa das imagens tiver terminado, a execução seguinte retoma a das questões.
+O Compose integrado chama o seed após as migrações. O Compose de produção usa o mesmo script após preparar sua configuração de demonstração. Ambos leem os CSVs empacotados, inclusive os bytes das imagens. A carga não requer Python nem acesso à internet. O lote tem um marcador próprio em cada serviço. Em volumes que já receberam o lote anterior, a carga reaproveita os itens idênticos e retira do catálogo ativo os 21 itens substituídos, preservando seus registros e os snapshots existentes. A inserção é transacional por serviço. Uma colisão de ID com conteúdo divergente interrompe a transação. Se só a etapa das imagens tiver terminado, a execução seguinte retoma a das questões.
 
 Para aplicar a um ambiente local já iniciado, na raiz de aja-digital-full:
 

@@ -132,7 +132,7 @@ def build(cache, output):
                               correct_option=ord(answer)-ord("A"), explanation=row["resolucao"], image_file_id=file_id, image_alt=alt))
     groups = Counter((v["year"], v["area"], v["difficulty"]) for v in batch)
     require(groups == Counter({(str(y), a, d): 2 for y in range(2017, 2022) for a in AREAS for d in LEVELS}), "Cobertura do lote")
-    require(len({x["id"] for x in batch}) == 120 and len(images) == 5, "IDs ou número de figuras")
+    require(len({x["id"] for x in batch}) == 120 and len(images) == 26, "IDs ou número de figuras")
     for name, rows in [("questoes.csv", batch), ("imagens.csv", images)]:
         write_csv(output / name, list(rows[0]), rows)
     print(f"{len(batch)} questões e {len(images)} figuras verificadas")
