@@ -1,0 +1,37 @@
+{
+  "2017": {
+    "itens_sha256": "bd6a258576b65be0b64ba5cee3fc8c4576e008af7672c90c4c79f3abeb6e2e0f",
+    "cadernos": {
+      "2017-D1_CD1.pdf": "96e8f29916a9b1be2b9759af74292e3229fe7e1e0d5d0ec7c8cccea2fd21708f",
+      "2017-D2_CD7.pdf": "357771b0bebf4012ffee91976f6dd2003bd7e5b1b8e9ac9386c1f67fdf42c393"
+    }
+  },
+  "2018": {
+    "itens_sha256": "b521f22e9cd60067943df84e188e25a590d766750c1fbed4b29b2ca32d230626",
+    "cadernos": {
+      "2018-D1_CD1.pdf": "5ee5ee4289901a95d0790d4816632660618ff373748b37c9bd44417ee494e64a",
+      "2018-D2_CD7.pdf": "cfca731b6655487b52e870ede46b227810534d01efc9c8295a03af809e02c7d8"
+    }
+  },
+  "2019": {
+    "itens_sha256": "360fbd34557a4e9889b969c8e80e8fe139f109677bde5e6082e750a4fa227efc",
+    "cadernos": {
+      "2019-D1_CD1.pdf": "63117da6cc5ccaffda1a44a401a63283b3e152e2d643b2b3a133ad15afa1e352",
+      "2019-D2_CD7.pdf": "a476882608be2bf1353af8b26c60838ac187f2d1a3653524c90de62b0372efa6"
+    }
+  },
+  "2020": {
+    "itens_sha256": "57c9eea2a56d45271d036da38f1219bdedf4a6295a9b6829690fe6b8db96444b",
+    "cadernos": {
+      "2020-D1_CD1.pdf": "ab25200a67d34c0c0be86316572d5ca5a93d7836f005fc1a90b1f195f7e5fdd2",
+      "2020-D2_CD7.pdf": "f9970a82e0ee67a31ec16e2f14c99e620738b88dfe7c68484128964a5d5d69bc"
+    }
+  },
+  "2021": {
+    "itens_sha256": "94b1dedbe1b32cab244dcf8b7dee13a8a4c651e0edb45ca6f2d3178297efef1f",
+    "cadernos": {
+      "2021-D1_CD1.pdf": "387bfbd3c30074f595b59e404fc11619c5fdf0dec1d712520e9eb931bf348599",
+      "2021-D2_CD7.pdf": "887b2a10ebb163f0c40db2ab4f67a5a4b5959ceb74ce7273466a755b8e55f540"
+    }
+  }
+}
