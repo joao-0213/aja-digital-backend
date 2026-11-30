@@ -1,7 +1,8 @@
 package br.com.ajadigital.email
 
-import br.com.ajadigital.email.application.health.CheckServiceHealth
-import br.com.ajadigital.email.ports.out.HealthProbe
+import br.com.ajadigital.email.health.application.usecases.CheckServiceHealth
+import br.com.ajadigital.email.health.application.ports.out.HealthProbe
+import br.com.ajadigital.email.health.adapters.`in`.controllers.HealthController
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 
